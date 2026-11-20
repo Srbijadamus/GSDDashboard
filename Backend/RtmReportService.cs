@@ -17,7 +17,7 @@ public record RtmPlanAgent(string EmployeeId, string Name, string? Start, string
 /// the planned agents (a PARTIAL day is still COVERED here — the RTM sees the agents).</summary>
 public record RtmPlanDay(string Date, string Status, List<RtmPlanAgent> Agents);
 
-public record RtmLocationPlan(string LocationCode, string City, string DisplayName, string Country, List<RtmPlanDay> Days);
+public record RtmLocationPlan(string LocationCode, string City, string DisplayName, string Country, List<RtmPlanDay> Days, string? FullAddress);
 
 public record RtmPlanResponse(string StartDate, string EndDate, List<RtmLocationPlan> Locations);
 
@@ -29,7 +29,7 @@ public record RtmPresentAgent(string EmployeeId, string Name, string? CheckIn, s
 public record RtmAttendanceDay(string Date, string Status, List<RtmPresentAgent> Present, List<string> PlannedAbsent);
 
 public record RtmLocationAttendance(string LocationCode, string City, string DisplayName, string Country,
-    int OpenDays, int DaysWithPresence, List<RtmAttendanceDay> Days);
+    int OpenDays, int DaysWithPresence, List<RtmAttendanceDay> Days, string? FullAddress);
 
 public record RtmAttendanceResponse(string StartDate, string EndDate, List<RtmLocationAttendance> Locations);
 
@@ -155,7 +155,7 @@ public class RtmReportService
                 days.Add(new RtmPlanDay(date.ToString("yyyy-MM-dd"), "COVERED", agents));
             }
             locPlans.Add(new RtmLocationPlan(
-                loc.LocationCode, loc.City ?? "", loc.DisplayName, loc.Country ?? "DE", days));
+                loc.LocationCode, loc.City ?? "", loc.DisplayName, loc.Country ?? "DE", days, loc.FullAddress));
         }
 
         return new RtmPlanResponse(from.ToString("yyyy-MM-dd"), to.ToString("yyyy-MM-dd"), locPlans);
@@ -174,7 +174,7 @@ public class RtmReportService
         // NOT populated in the live DB — hence the extraction from LocationCode.)
         var locations = await _db.WicLocations.Where(l => l.IsActive).ToListAsync();
         var byPostal = locations
-            .Select(l => (Loc: l, Plz: PlzOf(l.LocationCode)))
+            .Select(l => (Loc: l, Plz: string.IsNullOrWhiteSpace(l.PostalCode) ? PlzOf(l.LocationCode) : l.PostalCode.Trim()))
             .Where(x => x.Plz != null)
             .GroupBy(x => x.Plz!)
             .ToDictionary(g => g.Key, g => g.Select(x => x.Loc).ToList());
@@ -275,7 +275,7 @@ public class RtmReportService
 
             locList.Add(new RtmLocationAttendance(
                 loc.LocationCode, loc.City, loc.DisplayName, loc.Country,
-                openDays, presenceDays, days));
+                openDays, presenceDays, days, loc.FullAddress));
         }
 
         return new RtmAttendanceResponse(monday.ToString("yyyy-MM-dd"), friday.ToString("yyyy-MM-dd"), locList);
@@ -467,12 +467,12 @@ public class RtmReportService
         foreach (var loc in plan.Locations)
         {
             var locCell = ws.Cell(r, 1);
-            locCell.Value = LocationLabel(loc.LocationCode, loc.City, loc.DisplayName);
+            locCell.Value = LocationLabel(loc.LocationCode, loc.FullAddress, loc.City, loc.DisplayName);
             locCell.Style.Font.Bold = true;
             locCell.Style.Alignment.WrapText = true;
             locCell.Style.Alignment.Vertical = XLAlignmentVerticalValues.Top;
 
-            var maxLines = VisualLines(LocationLabel(loc.LocationCode, loc.City, loc.DisplayName), 32);
+            var maxLines = VisualLines(LocationLabel(loc.LocationCode, loc.FullAddress, loc.City, loc.DisplayName), 32);
             for (var i = 0; i < colDefs.Count; i++)
             {
                 var cell = ws.Cell(r, i + 2);
@@ -526,12 +526,12 @@ public class RtmReportService
         foreach (var loc in att.Locations)
         {
             var locCell = ws.Cell(r, 1);
-            locCell.Value = LocationLabel(loc.LocationCode, loc.City, loc.DisplayName);
+            locCell.Value = LocationLabel(loc.LocationCode, loc.FullAddress, loc.City, loc.DisplayName);
             locCell.Style.Font.Bold = true;
             locCell.Style.Alignment.WrapText = true;
             locCell.Style.Alignment.Vertical = XLAlignmentVerticalValues.Top;
 
-            var maxLines = VisualLines(LocationLabel(loc.LocationCode, loc.City, loc.DisplayName), 32);
+            var maxLines = VisualLines(LocationLabel(loc.LocationCode, loc.FullAddress, loc.City, loc.DisplayName), 32);
             for (var i = 0; i < loc.Days.Count && i < 5; i++)
             {
                 var cell = ws.Cell(r, i + 2);
@@ -757,9 +757,9 @@ public class RtmReportService
         return Math.Max(1, lines);
     }
 
-    private static string LocationLabel(string locationCode, string? city, string displayName)
+    private static string LocationLabel(string locationCode, string? fullAddress, string? city, string displayName)
     {
-        var street = StreetOf(locationCode);
+        var street = string.IsNullOrWhiteSpace(fullAddress) ? StreetOf(locationCode) : fullAddress.Trim();
         var c = string.IsNullOrWhiteSpace(city) ? displayName : city;
         return string.IsNullOrWhiteSpace(street) ? c : $"{c} – {street}";
     }

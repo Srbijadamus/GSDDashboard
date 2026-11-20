@@ -8,7 +8,7 @@ import { apiFetch, downloadExcel } from "../api/client"
 
 interface RtmPlanAgent { employeeId: string; name: string; start: string | null; end: string | null }
 interface RtmPlanDay { date: string; status: "CLOSED" | "UNCOVERED" | "COVERED"; agents: RtmPlanAgent[] }
-interface RtmLocationPlan { locationCode: string; city: string; displayName: string; country: string; days: RtmPlanDay[] }
+interface RtmLocationPlan { locationCode: string; city: string; displayName: string; country: string; days: RtmPlanDay[]; fullAddress: string | null }
 interface RtmPlanResponse { startDate: string; endDate: string; locations: RtmLocationPlan[] }
 
 interface RtmPresentAgent { employeeId: string; name: string; checkIn: string | null; checkOut: string | null }
@@ -20,7 +20,7 @@ interface RtmAttendanceDay {
 }
 interface RtmLocationAttendance {
   locationCode: string; city: string; displayName: string; country: string
-  openDays: number; daysWithPresence: number; days: RtmAttendanceDay[]
+  openDays: number; daysWithPresence: number; days: RtmAttendanceDay[]; fullAddress: string | null
 }
 interface RtmAttendanceResponse { startDate: string; endDate: string; locations: RtmLocationAttendance[] }
 
@@ -107,8 +107,8 @@ function streetOf(locationCode: string): string | null {
   const parts = locationCode.split("~")
   return parts.length >= 4 && parts[3].trim() ? parts[3].trim() : null
 }
-function locationLabel(loc: { locationCode: string; city: string; displayName: string }): string {
-  const street = streetOf(loc.locationCode)
+function locationLabel(loc: { locationCode: string; fullAddress?: string | null; city: string; displayName: string }): string {
+  const street = loc.fullAddress?.trim() ? loc.fullAddress.trim() : streetOf(loc.locationCode)
   const city = loc.city?.trim() ? loc.city : loc.displayName
   return street ? `${city} – ${street}` : city
 }
