@@ -113,6 +113,13 @@ function locationLabel(loc: { locationCode: string; fullAddress?: string | null;
   const city = loc.city?.trim() ? loc.city : loc.displayName
   return street ? `${city} – ${street}` : city
 }
+// Corrections rows carry only City + LocationCode (no FullAddress), so derive the street
+// from the code — "City – Street", no raw LocationCode (mirrors locationLabel above).
+function correctionLocationLabel(c: RtmCorrectionRow): string {
+  const street = streetOf(c.locationCode)
+  const city = (c.location || "").trim()
+  return street ? `${city} – ${street}` : city || c.locationCode
+}
 
 // ── Canonical cell text (mirrors the backend so the email/Excel text matches) ─
 
@@ -315,7 +322,7 @@ export default function RtmReports() {
     const headers = ["Date", "Location", "Before", "Now"]
     const rows: EmailCell[][] = corrections.data.changes.map(c => [
       { text: c.date },
-      { text: c.location, bold: true },
+      { text: correctionLocationLabel(c), bold: true },
       { text: c.before },
       { text: c.now, bg: EMAIL_NOW_BG },
     ])
@@ -515,9 +522,9 @@ export default function RtmReports() {
                   {corrections.data!.changes.map((c, i) => (
                     <tr key={i} className="border-b border-line-subtle">
                       <td className="px-3 py-2 font-mono whitespace-nowrap">{c.date}</td>
-                      <td className="px-3 py-2">{c.location} <span className="text-ink-muted font-mono text-xs">({c.locationCode})</span></td>
+                      <td className="px-3 py-2">{correctionLocationLabel(c)}</td>
                       <td className="px-3 py-2 text-ink-muted whitespace-pre-line">{c.before}</td>
-                      <td className="px-3 py-2 text-ink font-medium whitespace-pre-line" style={{ background: EMAIL_NOW_BG }}>{c.now}</td>
+                      <td className="px-3 py-2 text-warn-fg font-semibold whitespace-pre-line bg-warn-bg">{c.now}</td>
                     </tr>
                   ))}
                 </tbody>

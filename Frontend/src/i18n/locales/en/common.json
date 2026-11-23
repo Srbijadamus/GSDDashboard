@@ -1023,7 +1023,7 @@
   },
   "whatsNew": {
     "title": "What's new",
-    "body": "What's new for 23 November:\n• RTM Reports: new column \"Opening hours\" shows when each WIC is open, on screen, in Copy for email and in Excel.",
+    "body": "What's new for 23 November:\n• RTM Reports: new column \"Opening hours\" shows when each WIC is open, on screen, in Copy for email and in Excel.\n• RTM Reports: highlighted cells are now easy to read in dark and light mode.",
     "menu": "What's new",
     "dismiss": "Got it"
   }

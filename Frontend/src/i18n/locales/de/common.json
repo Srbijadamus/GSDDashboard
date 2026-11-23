@@ -1023,7 +1023,7 @@
   },
   "whatsNew": {
     "title": "Was ist neu",
-    "body": "Neu am 23. November:\n• RTM Reports: neue Spalte \"Öffnungszeiten\" zeigt, wann jedes WIC geöffnet ist – auf dem Bildschirm, beim Kopieren für E-Mail und in Excel.",
+    "body": "Neu am 23. November:\n• RTM Reports: neue Spalte \"Öffnungszeiten\" zeigt, wann jedes WIC geöffnet ist – auf dem Bildschirm, beim Kopieren für E-Mail und in Excel.\n• RTM Reports: hervorgehobene Zellen sind jetzt im dunklen und hellen Modus gut lesbar.",
     "menu": "Was ist neu",
     "dismiss": "Verstanden"
   }
