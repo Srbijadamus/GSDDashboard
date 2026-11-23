@@ -1023,7 +1023,7 @@
   },
   "whatsNew": {
     "title": "What's new",
-    "body": "What's new for 20 November:\n• RTM Reports: the forecast now covers two weeks, and all Excel downloads are formatted (colours, one agent per line, frozen header, ready to print).",
+    "body": "What's new for 23 November:\n• RTM Reports: new column \"Opening hours\" shows when each WIC is open, on screen, in Copy for email and in Excel.",
     "menu": "What's new",
     "dismiss": "Got it"
   }

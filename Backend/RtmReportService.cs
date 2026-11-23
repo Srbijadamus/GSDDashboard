@@ -17,7 +17,7 @@ public record RtmPlanAgent(string EmployeeId, string Name, string? Start, string
 /// the planned agents (a PARTIAL day is still COVERED here — the RTM sees the agents).</summary>
 public record RtmPlanDay(string Date, string Status, List<RtmPlanAgent> Agents);
 
-public record RtmLocationPlan(string LocationCode, string City, string DisplayName, string Country, List<RtmPlanDay> Days, string? FullAddress);
+public record RtmLocationPlan(string LocationCode, string City, string DisplayName, string Country, List<RtmPlanDay> Days, string? FullAddress, string OpeningHours);
 
 public record RtmPlanResponse(string StartDate, string EndDate, List<RtmLocationPlan> Locations);
 
@@ -29,7 +29,7 @@ public record RtmPresentAgent(string EmployeeId, string Name, string? CheckIn, s
 public record RtmAttendanceDay(string Date, string Status, List<RtmPresentAgent> Present, List<string> PlannedAbsent);
 
 public record RtmLocationAttendance(string LocationCode, string City, string DisplayName, string Country,
-    int OpenDays, int DaysWithPresence, List<RtmAttendanceDay> Days, string? FullAddress);
+    int OpenDays, int DaysWithPresence, List<RtmAttendanceDay> Days, string? FullAddress, string OpeningHours);
 
 public record RtmAttendanceResponse(string StartDate, string EndDate, List<RtmLocationAttendance> Locations);
 
@@ -155,7 +155,8 @@ public class RtmReportService
                 days.Add(new RtmPlanDay(date.ToString("yyyy-MM-dd"), "COVERED", agents));
             }
             locPlans.Add(new RtmLocationPlan(
-                loc.LocationCode, loc.City ?? "", loc.DisplayName, loc.Country ?? "DE", days, loc.FullAddress));
+                loc.LocationCode, loc.City ?? "", loc.DisplayName, loc.Country ?? "DE", days, loc.FullAddress,
+                OpeningHoursText(allHours, loc.LocationCode, loc.LocationCodeLegacy, from, to)));
         }
 
         return new RtmPlanResponse(from.ToString("yyyy-MM-dd"), to.ToString("yyyy-MM-dd"), locPlans);
@@ -275,7 +276,7 @@ public class RtmReportService
 
             locList.Add(new RtmLocationAttendance(
                 loc.LocationCode, loc.City, loc.DisplayName, loc.Country,
-                openDays, presenceDays, days, loc.FullAddress));
+                openDays, presenceDays, days, loc.FullAddress, loc.OpeningHours));
         }
 
         return new RtmAttendanceResponse(monday.ToString("yyyy-MM-dd"), friday.ToString("yyyy-MM-dd"), locList);
@@ -453,13 +454,14 @@ public class RtmReportService
 
         using var wb = new XLWorkbook();
         var ws = wb.Worksheets.Add("WIC Weekly Forecast");
-        int lastCol = 1 + colDefs.Count;
+        int lastCol = 2 + colDefs.Count;
         ApplyTitle(ws, "WIC Weekly Forecast", start, to, actor, lastCol);
 
         const int headerRow = 3;
         ws.Cell(headerRow, 1).Value = "Location";
+        ws.Cell(headerRow, 2).Value = "Opening hours";
         for (var i = 0; i < colDefs.Count; i++)
-            if (colDefs[i] is DateOnly d) ws.Cell(headerRow, i + 2).Value = DayHeader(d);
+            if (colDefs[i] is DateOnly d) ws.Cell(headerRow, i + 3).Value = DayHeader(d);
         StyleHeaderRow(ws, headerRow, lastCol);
 
         var r = headerRow + 1;
@@ -472,10 +474,16 @@ public class RtmReportService
             locCell.Style.Alignment.WrapText = true;
             locCell.Style.Alignment.Vertical = XLAlignmentVerticalValues.Top;
 
+            var ohCell = ws.Cell(r, 2);
+            ohCell.Value = loc.OpeningHours;
+            ohCell.Style.Alignment.WrapText = true;
+            ohCell.Style.Alignment.Vertical = XLAlignmentVerticalValues.Top;
+
             var maxLines = VisualLines(LocationLabel(loc.LocationCode, loc.FullAddress, loc.City, loc.DisplayName), 32);
+            maxLines = Math.Max(maxLines, VisualLines(loc.OpeningHours, 22));
             for (var i = 0; i < colDefs.Count; i++)
             {
-                var cell = ws.Cell(r, i + 2);
+                var cell = ws.Cell(r, i + 3);
                 if (colDefs[i] is not DateOnly d)
                 {
                     cell.Style.Fill.BackgroundColor = BorderGray;
@@ -492,11 +500,12 @@ public class RtmReportService
         }
 
         ws.Column(1).Width = 34;
+        ws.Column(2).Width = 22;
         for (var i = 0; i < colDefs.Count; i++)
-            ws.Column(i + 2).Width = colDefs[i] is DateOnly ? 24 : 2;
+            ws.Column(i + 3).Width = colDefs[i] is DateOnly ? 24 : 2;
 
         ThinBorders(ws, headerRow, r - 1, lastCol);
-        ApplyTableSetup(ws, headerRow, lastCol, r - 1);
+        ApplyTableSetup(ws, headerRow, lastCol, r - 1, freezeColumns: 2);
 
         using var ms = new MemoryStream();
         wb.SaveAs(ms);
@@ -510,15 +519,16 @@ public class RtmReportService
 
         using var wb = new XLWorkbook();
         var ws = wb.Worksheets.Add("WIC Last Week Attendance");
-        const int lastCol = 8;
+        const int lastCol = 9;
         ApplyTitle(ws, "WIC Last Week Attendance", monday, friday, actor, lastCol);
 
         const int headerRow = 3;
         ws.Cell(headerRow, 1).Value = "Location";
+        ws.Cell(headerRow, 2).Value = "Opening hours";
         for (var i = 0; i < 5; i++)
-            ws.Cell(headerRow, i + 2).Value = DayHeader(monday.AddDays(i));
-        ws.Cell(headerRow, 7).Value = "Open days";
-        ws.Cell(headerRow, 8).Value = "Days with presence";
+            ws.Cell(headerRow, i + 3).Value = DayHeader(monday.AddDays(i));
+        ws.Cell(headerRow, 8).Value = "Open days";
+        ws.Cell(headerRow, 9).Value = "Days with presence";
         StyleHeaderRow(ws, headerRow, lastCol);
 
         var r = headerRow + 1;
@@ -531,29 +541,36 @@ public class RtmReportService
             locCell.Style.Alignment.WrapText = true;
             locCell.Style.Alignment.Vertical = XLAlignmentVerticalValues.Top;
 
+            var ohCell = ws.Cell(r, 2);
+            ohCell.Value = loc.OpeningHours;
+            ohCell.Style.Alignment.WrapText = true;
+            ohCell.Style.Alignment.Vertical = XLAlignmentVerticalValues.Top;
+
             var maxLines = VisualLines(LocationLabel(loc.LocationCode, loc.FullAddress, loc.City, loc.DisplayName), 32);
+            maxLines = Math.Max(maxLines, VisualLines(loc.OpeningHours, 22));
             for (var i = 0; i < loc.Days.Count && i < 5; i++)
             {
-                var cell = ws.Cell(r, i + 2);
+                var cell = ws.Cell(r, i + 3);
                 SetAttendanceCell(cell, loc.Days[i], parity);
                 maxLines = Math.Max(maxLines, VisualLines(AttendanceCellText(loc.Days[i]), 22));
             }
-            ws.Cell(r, 7).Value = loc.OpenDays;
-            ws.Cell(r, 8).Value = loc.DaysWithPresence;
-            ws.Cell(r, 7).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
+            ws.Cell(r, 8).Value = loc.OpenDays;
+            ws.Cell(r, 9).Value = loc.DaysWithPresence;
             ws.Cell(r, 8).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
+            ws.Cell(r, 9).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
             ws.Row(r).Height = Math.Max(22, maxLines * 14 + 4);
             r++;
             parity++;
         }
 
         ws.Column(1).Width = 34;
-        for (var i = 2; i <= 6; i++) ws.Column(i).Width = 24;
-        ws.Column(7).Width = 10;
-        ws.Column(8).Width = 16;
+        ws.Column(2).Width = 22;
+        for (var i = 3; i <= 7; i++) ws.Column(i).Width = 24;
+        ws.Column(8).Width = 10;
+        ws.Column(9).Width = 16;
 
         ThinBorders(ws, headerRow, r - 1, lastCol);
-        ApplyTableSetup(ws, headerRow, lastCol, r - 1);
+        ApplyTableSetup(ws, headerRow, lastCol, r - 1, freezeColumns: 2);
 
         using var ms = new MemoryStream();
         wb.SaveAs(ms);
@@ -738,9 +755,9 @@ public class RtmReportService
         range.Style.Border.OutsideBorderColor = BorderGray;
     }
 
-    private static void ApplyTableSetup(IXLWorksheet ws, int headerRow, int lastCol, int lastRow)
+    private static void ApplyTableSetup(IXLWorksheet ws, int headerRow, int lastCol, int lastRow, int freezeColumns = 1)
     {
-        ws.SheetView.Freeze(headerRow, 1);
+        ws.SheetView.Freeze(headerRow, freezeColumns);
         ws.Range(headerRow, 1, headerRow, lastCol).SetAutoFilter();
         ws.PageSetup.PageOrientation = XLPageOrientation.Landscape;
         ws.PageSetup.PaperSize = XLPaperSize.A4Paper;
@@ -762,6 +779,96 @@ public class RtmReportService
         var street = string.IsNullOrWhiteSpace(fullAddress) ? StreetOf(locationCode) : fullAddress.Trim();
         var c = string.IsNullOrWhiteSpace(city) ? displayName : city;
         return string.IsNullOrWhiteSpace(street) ? c : $"{c} – {street}";
+    }
+
+    private static readonly string[] DowNames = { "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" };
+
+    /// <summary>
+    /// Summarised REGULAR (recurring, non-exception, non-holiday) opening hours of a location over
+    /// [from, to], one line per day-range — e.g. "Mon–Thu 08:00–16:00" on one line and
+    /// "Fri 08:00–14:00" on the next. Exceptions and holidays are deliberately omitted (the day
+    /// cells already show "Closed" for those). Where the hours change mid-period (a newer
+    /// EffectiveFrom), the newer range is appended with " from DD.MM.". Empty when the centre has
+    /// no regular opening hours in the period.
+    /// </summary>
+    public static string OpeningHoursText(
+        IEnumerable<WicOpeningHour> all, string locationCode, string? locationCodeLegacy, DateOnly from, DateOnly to)
+    {
+        var rows = all
+            .Where(h => h.ExceptionDate == null &&
+                        (h.LocationCode == locationCode ||
+                         (locationCodeLegacy != null && h.LocationCode == locationCodeLegacy)))
+            .ToList();
+
+        if (rows.Count == 0) return "";
+
+        // Per weekday: the sequence of (effectiveFrom, hours) windows active during the period.
+        // Consecutive weekdays sharing the exact same sequence form one day-range.
+        var byDow = new Dictionary<int, List<(DateOnly From, string? Hours)>>();
+        for (var dow = 0; dow <= 6; dow++)
+        {
+            var dowRows = rows.Where(h => h.DayOfWeek == dow)
+                              .OrderBy(h => h.EffectiveFrom ?? DateOnly.MinValue)
+                              .ToList();
+            if (dowRows.Count == 0) continue;
+
+            var segs = new List<(DateOnly From, string? Hours)>();
+            for (var i = 0; i < dowRows.Count; i++)
+            {
+                var effFrom = dowRows[i].EffectiveFrom ?? DateOnly.MinValue;
+                var nextFrom = i + 1 < dowRows.Count
+                    ? dowRows[i + 1].EffectiveFrom ?? DateOnly.MinValue
+                    : DateOnly.MaxValue;
+                var segStart = effFrom > from ? effFrom : from;
+                var segEndExcl = nextFrom < to.AddDays(1) ? nextFrom : to.AddDays(1);
+                if (segStart >= segEndExcl) continue;
+                segs.Add((segStart, HoursText(dowRows[i])));
+            }
+            byDow[dow] = segs;
+        }
+
+        var lines = new List<string>();
+        var d = 0;
+        while (d <= 6)
+        {
+            if (!byDow.TryGetValue(d, out var segs) || segs.Count == 0) { d++; continue; }
+
+            var end = d;
+            while (end + 1 <= 6 && byDow.TryGetValue(end + 1, out var next) && SegmentsEqual(segs, next))
+                end++;
+
+            var dayLabel = DowNames[d] == DowNames[end] ? DowNames[d] : $"{DowNames[d]}–{DowNames[end]}";
+            foreach (var (segFrom, hours) in segs)
+            {
+                if (string.IsNullOrEmpty(hours)) continue;
+                var line = $"{dayLabel} {hours}";
+                if (segFrom > from) line += $" from {segFrom:dd.MM.}";
+                lines.Add(line);
+            }
+
+            d = end + 1;
+        }
+
+        return string.Join("\n", lines);
+    }
+
+    private static bool SegmentsEqual(
+        List<(DateOnly From, string? Hours)> a, List<(DateOnly From, string? Hours)> b)
+    {
+        if (a.Count != b.Count) return false;
+        for (var i = 0; i < a.Count; i++)
+            if (a[i].From != b[i].From || a[i].Hours != b[i].Hours) return false;
+        return true;
+    }
+
+    private static string? HoursText(WicOpeningHour h)
+    {
+        if (h.IsClosed) return null;
+        if (string.IsNullOrWhiteSpace(h.OpenTime) || string.IsNullOrWhiteSpace(h.CloseTime)) return null;
+        var s = $"{h.OpenTime}–{h.CloseTime}";
+        if (!string.IsNullOrWhiteSpace(h.OpenTime2) && !string.IsNullOrWhiteSpace(h.CloseTime2))
+            s += $" / {h.OpenTime2}–{h.CloseTime2}";
+        return s;
     }
 
     private static List<DateOnly> VisibleDates(List<RtmLocationPlan> locations, DateOnly from, DateOnly to)

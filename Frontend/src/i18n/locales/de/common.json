@@ -1023,7 +1023,7 @@
   },
   "whatsNew": {
     "title": "Was ist neu",
-    "body": "Neu am 20. November:\n• RTM Reports: die Vorschau umfasst jetzt zwei Wochen, und alle Excel-Downloads sind formatiert (Farben, ein Agent pro Zeile, fixierte Kopfzeile, druckfertig).",
+    "body": "Neu am 23. November:\n• RTM Reports: neue Spalte \"Öffnungszeiten\" zeigt, wann jedes WIC geöffnet ist – auf dem Bildschirm, beim Kopieren für E-Mail und in Excel.",
     "menu": "Was ist neu",
     "dismiss": "Verstanden"
   }

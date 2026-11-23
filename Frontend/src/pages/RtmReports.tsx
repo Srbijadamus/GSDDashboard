@@ -8,7 +8,7 @@ import { apiFetch, downloadExcel } from "../api/client"
 
 interface RtmPlanAgent { employeeId: string; name: string; start: string | null; end: string | null }
 interface RtmPlanDay { date: string; status: "CLOSED" | "UNCOVERED" | "COVERED"; agents: RtmPlanAgent[] }
-interface RtmLocationPlan { locationCode: string; city: string; displayName: string; country: string; days: RtmPlanDay[]; fullAddress: string | null }
+interface RtmLocationPlan { locationCode: string; city: string; displayName: string; country: string; days: RtmPlanDay[]; fullAddress: string | null; openingHours: string }
 interface RtmPlanResponse { startDate: string; endDate: string; locations: RtmLocationPlan[] }
 
 interface RtmPresentAgent { employeeId: string; name: string; checkIn: string | null; checkOut: string | null }
@@ -21,6 +21,7 @@ interface RtmAttendanceDay {
 interface RtmLocationAttendance {
   locationCode: string; city: string; displayName: string; country: string
   openDays: number; daysWithPresence: number; days: RtmAttendanceDay[]; fullAddress: string | null
+  openingHours: string
 }
 interface RtmAttendanceResponse { startDate: string; endDate: string; locations: RtmLocationAttendance[] }
 
@@ -281,10 +282,10 @@ export default function RtmReports() {
   const weeklyCols = useMemo(() => (weeklyPlan ? dayColumns(weeklyPlan.locations) : []), [weeklyPlan])
   const weeklyTable = useMemo(() => {
     if (!weeklyPlan) return null
-    const headers = ["Location"]
+    const headers = ["Location", "Opening hours"]
     for (const c of weeklyCols) headers.push(c === null ? "" : dayHeader(c, isDe))
     const rows: EmailCell[][] = weeklyPlan.locations.map((loc, ri) => {
-      const row: EmailCell[] = [{ text: locationLabel(loc), bold: true }]
+      const row: EmailCell[] = [{ text: locationLabel(loc), bold: true }, { text: loc.openingHours }]
       for (const c of weeklyCols) {
         if (c === null) { row.push({ text: "" }); continue }
         row.push(planEmailCell(loc.days.find(x => x.date === c), ri))
@@ -297,9 +298,10 @@ export default function RtmReports() {
   // ── Last week attendance ────────────────────────────────────────────────────
   const lastWeekTable = useMemo(() => {
     if (!lastWeek.data) return null
-    const headers = ["Location", ...(lastWeek.data.locations[0]?.days.map(d => dayHeader(d.date, isDe)) ?? []), "Open days", "Days with presence"]
+    const headers = ["Location", "Opening hours", ...(lastWeek.data.locations[0]?.days.map(d => dayHeader(d.date, isDe)) ?? []), "Open days", "Days with presence"]
     const rows: EmailCell[][] = lastWeek.data.locations.map((loc, ri) => [
       { text: locationLabel(loc), bold: true },
+      { text: loc.openingHours },
       ...loc.days.map(d => attendanceEmailCell(d, ri)),
       { text: String(loc.openDays) },
       { text: String(loc.daysWithPresence) },
@@ -410,6 +412,7 @@ export default function RtmReports() {
                 <thead>
                   <tr className="bg-sunken">
                     <th className="text-left px-3 py-2 text-xs uppercase tracking-wide text-ink-soft border-b border-line-subtle sticky left-0 bg-sunken">Location</th>
+                    <th className="text-left px-3 py-2 text-xs uppercase tracking-wide text-ink-soft border-b border-line-subtle">Opening hours</th>
                     {weeklyCols.map((c, i) =>
                       c === null ? sepTh(`sep-${i}`) : (
                         <th key={c} className="px-2 py-2 text-xs font-medium text-ink-soft border-b border-line-subtle whitespace-nowrap">{dayHeader(c, isDe)}</th>
@@ -422,6 +425,9 @@ export default function RtmReports() {
                     <tr key={loc.locationCode} className="border-b border-line-subtle">
                       <td className="px-3 py-2 text-ink font-medium whitespace-nowrap sticky left-0 bg-raised">
                         {loc.city} <span className="text-ink-muted font-mono text-xs">({loc.locationCode})</span>
+                      </td>
+                      <td className="px-3 py-2 text-ink whitespace-pre-line">
+                        {loc.openingHours}
                       </td>
                       {weeklyCols.map((c, i) =>
                         c === null ? sepTd(`sep-${i}`) : (() => {
@@ -549,6 +555,7 @@ export default function RtmReports() {
                 <thead>
                   <tr className="bg-sunken">
                     <th className="text-left px-3 py-2 text-xs uppercase tracking-wide text-ink-soft border-b border-line-subtle sticky left-0 bg-sunken">Location</th>
+                    <th className="text-left px-3 py-2 text-xs uppercase tracking-wide text-ink-soft border-b border-line-subtle">Opening hours</th>
                     {lastWeek.data.locations[0]?.days.map(d => (
                       <th key={d.date} className="px-2 py-2 text-xs font-medium text-ink-soft border-b border-line-subtle whitespace-nowrap">{dayHeader(d.date, isDe)}</th>
                     ))}
@@ -561,6 +568,9 @@ export default function RtmReports() {
                     <tr key={loc.locationCode} className="border-b border-line-subtle">
                       <td className="px-3 py-2 text-ink font-medium whitespace-nowrap sticky left-0 bg-raised">
                         {loc.city} <span className="text-ink-muted font-mono text-xs">({loc.locationCode})</span>
+                      </td>
+                      <td className="px-3 py-2 text-ink whitespace-pre-line">
+                        {loc.openingHours}
                       </td>
                       {loc.days.map(d => (
                         <td key={d.date} className="px-2 py-2 align-top">
