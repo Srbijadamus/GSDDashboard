@@ -999,6 +999,7 @@
     },
     "startDate": "Start date",
     "week": "Week (Monday)",
+    "day": "Day",
     "location": "Location",
     "closed": "Closed",
     "uncovered": "Uncovered",
@@ -1011,19 +1012,19 @@
     "copied": "Copied to clipboard",
     "copyFailed": "Copy failed",
     "lastSent": "Last sent {{when}} by {{who}}",
-    "noChanges": "No changes since {{when}}",
+    "noChanges": "No changes for {{day}}",
     "sendWeeklyFirst": "Send a weekly forecast first",
     "openDays": "Open days",
     "daysWithPresence": "Days with presence",
     "date": "Date",
-    "before": "Before",
-    "now": "Now",
+    "plannedHeader": "Planned",
+    "actualHeader": "Actual",
     "loading": "Loading…",
     "error": "Failed to load"
   },
   "whatsNew": {
     "title": "What's new",
-    "body": "What's new for 23 November:\n• RTM Reports: new column \"Opening hours\" shows when each WIC is open, on screen, in Copy for email and in Excel.\n• RTM Reports: highlighted cells are now easy to read in dark and light mode.",
+    "body": "What's new for 23 November:\n• RTM Reports: new column \"Opening hours\" shows when each WIC is open, on screen, in Copy for email and in Excel.\n• RTM Reports: highlighted cells are now easy to read in dark and light mode.\n• RTM Reports: daily corrections now show the changes for one selected day (Planned vs Actual).",
     "menu": "What's new",
     "dismiss": "Got it"
   }

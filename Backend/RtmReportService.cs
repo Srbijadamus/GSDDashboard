@@ -325,50 +325,53 @@ public class RtmReportService
 
     // ── Daily corrections ──────────────────────────────────────────────────────
 
-    public async Task<RtmCorrectionsResponse> GetCorrectionsAsync()
+    public async Task<RtmCorrectionsResponse> GetCorrectionsAsync(DateOnly date)
     {
-        var hasWeekly = await _db.RtmReportSnapshots.AnyAsync(s => s.ReportType == "WEEKLY");
-        if (!hasWeekly)
+        // Comparison base = the LAST SENT WEEKLY FORECAST that covers the selected day.
+        // Daily "sent" snapshots are never the base (see MarkSentAsync).
+        var weekly = await _db.RtmReportSnapshots
+            .Where(s => s.ReportType == "WEEKLY" && s.PeriodFrom <= date && s.PeriodTo >= date)
+            .OrderByDescending(s => s.CreatedAt).ThenByDescending(s => s.Id)
+            .FirstOrDefaultAsync();
+
+        if (weekly == null || string.IsNullOrWhiteSpace(weekly.PayloadJson))
             return new RtmCorrectionsResponse(true, null, new List<RtmCorrectionRow>());
 
-        var last = await _db.RtmReportSnapshots
-            .OrderByDescending(s => s.CreatedAt).ThenByDescending(s => s.Id)
-            .FirstAsync();
+        RtmPlanResponse? before = null;
+        try { before = JsonSerializer.Deserialize<RtmPlanResponse>(weekly.PayloadJson); }
+        catch { before = null; }
+        if (before == null)
+            return new RtmCorrectionsResponse(true, null, new List<RtmCorrectionRow>());
 
-        var today = DateOnly.FromDateTime(DateTime.Today);
+        var dateStr = date.ToString("yyyy-MM-dd");
+        var beforeText = before.Locations
+            .Where(l => l.Days.Any(d => d.Date == dateStr))
+            .ToDictionary(
+                l => l.LocationCode,
+                l => (l.City, Text: PlanCellText(l.Days.First(d => d.Date == dateStr))),
+                StringComparer.OrdinalIgnoreCase);
+
+        var nowPlan = await LoadPlanAsync(date, date);
         var changes = new List<RtmCorrectionRow>();
-
-        if (last.PeriodTo >= today && !string.IsNullOrWhiteSpace(last.PayloadJson))
+        foreach (var loc in nowPlan.Locations)
         {
-            RtmPlanResponse? before = null;
-            try { before = JsonSerializer.Deserialize<RtmPlanResponse>(last.PayloadJson); }
-            catch { before = null; }
-
-            if (before != null)
-            {
-                var beforeMap = before.Locations
-                    .SelectMany(l => l.Days.Select(d => (l.LocationCode, l.City, d)))
-                    .ToDictionary(x => (x.LocationCode, x.d.Date), x => (x.City, Text: PlanCellText(x.d)));
-
-                var from = last.PeriodFrom != default ? last.PeriodFrom : today;
-                var nowPlan = await LoadPlanAsync(from, last.PeriodTo);
-                foreach (var loc in nowPlan.Locations)
-                {
-                    foreach (var day in loc.Days)
-                    {
-                        if (!beforeMap.TryGetValue((loc.LocationCode, day.Date), out var b)) continue;
-                        var nowText = PlanCellText(day);
-                        if (string.Equals(b.Text, nowText, StringComparison.Ordinal)) continue;
-                        changes.Add(new RtmCorrectionRow(day.Date, loc.LocationCode, loc.City, b.Text, nowText));
-                    }
-                }
-                changes = changes.OrderBy(c => c.Date, StringComparer.Ordinal)
-                                 .ThenBy(c => c.Location, StringComparer.OrdinalIgnoreCase)
-                                 .ToList();
-            }
+            var day = loc.Days.FirstOrDefault(d => d.Date == dateStr);
+            if (day == null) continue;
+            if (!beforeText.TryGetValue(loc.LocationCode, out var b)) continue;
+            var nowText = PlanCellText(day);
+            if (string.Equals(b.Text, nowText, StringComparison.Ordinal)) continue;
+            changes.Add(new RtmCorrectionRow(dateStr, loc.LocationCode, loc.City, b.Text, nowText));
         }
 
-        return new RtmCorrectionsResponse(false, MapInfo(last), changes);
+        changes = changes.OrderBy(c => c.Location, StringComparer.OrdinalIgnoreCase).ToList();
+
+        // Last DAILY "sent" record for this day (informational only — never the comparison base).
+        var lastDaily = await _db.RtmReportSnapshots
+            .Where(s => s.ReportType == "DAILY" && s.PeriodFrom == date && s.PeriodTo == date)
+            .OrderByDescending(s => s.CreatedAt).ThenByDescending(s => s.Id)
+            .FirstOrDefaultAsync();
+
+        return new RtmCorrectionsResponse(false, lastDaily == null ? null : MapInfo(lastDaily), changes);
     }
 
     // ── Snapshots (Mark as sent) ───────────────────────────────────────────────
@@ -390,11 +393,6 @@ public class RtmReportService
         if (to < from)
             return (null!, "PeriodTo must not be before PeriodFrom.");
 
-        // Snapshot the plan the report DISPLAYED, recomputed server-side for the same
-        // period, so "daily corrections" always diffs against the same canonical shape.
-        var plan = await LoadPlanAsync(from, to);
-        var payload = JsonSerializer.Serialize(plan);
-
         var snap = new RtmReportSnapshot
         {
             ReportType  = reportType,
@@ -402,8 +400,18 @@ public class RtmReportService
             PeriodTo    = to,
             CreatedAt   = DateTime.UtcNow,
             CreatedBy   = actor,
-            PayloadJson = payload,
+            PayloadJson = null,
         };
+
+        // WEEKLY: snapshot the plan it DISPLAYED — this is the comparison base for daily
+        // corrections. DAILY: a lightweight "sent" record (date + KID) only; it must NOT
+        // become the comparison base, so no plan payload is stored.
+        if (reportType == "WEEKLY")
+        {
+            var plan = await LoadPlanAsync(from, to);
+            snap.PayloadJson = JsonSerializer.Serialize(plan);
+        }
+
         _db.RtmReportSnapshots.Add(snap);
         await _db.SaveChangesAsync();
         return (MapInfo(snap), null);
@@ -577,16 +585,15 @@ public class RtmReportService
         return ms.ToArray();
     }
 
-    public async Task<byte[]> ExportCorrectionsToExcelAsync(RtmCorrectionsResponse corr, string? actor,
-        DateOnly periodFrom, DateOnly periodTo)
+    public async Task<byte[]> ExportCorrectionsToExcelAsync(RtmCorrectionsResponse corr, string? actor, DateOnly date)
     {
         using var wb = new XLWorkbook();
         var ws = wb.Worksheets.Add("WIC Daily Corrections");
         const int lastCol = 4;
-        ApplyTitle(ws, "WIC Daily Corrections", periodFrom, periodTo, actor, lastCol);
+        ApplyTitle(ws, $"WIC Daily Corrections – {date.ToString("ddd dd.MM.yyyy", CultureInfo.InvariantCulture)}", date, date, actor, lastCol);
 
         const int headerRow = 3;
-        var headers = new[] { "Date", "Location", "Before", "Now" };
+        var headers = new[] { "Date", "Location", "Planned", "Actual" };
         for (var i = 0; i < headers.Length; i++)
             ws.Cell(headerRow, i + 1).Value = headers[i];
         StyleHeaderRow(ws, headerRow, lastCol);
@@ -657,7 +664,7 @@ public class RtmReportService
         if (lastCol > 1) ws.Range(1, 1, 1, lastCol).Merge();
 
         var p = ws.Cell(2, 1);
-        p.Value = $"{from:dd.MM.yyyy} – {to:dd.MM.yyyy}";
+        p.Value = from == to ? $"{from:dd.MM.yyyy}" : $"{from:dd.MM.yyyy} – {to:dd.MM.yyyy}";
         p.Style.Font.Bold = true;
 
         var g = ws.Cell(2, 2);
@@ -1008,10 +1015,12 @@ public static class RtmReportEndpointMapper
             return Results.Ok(await svc.GetLastWeekAsync(from));
         });
 
-        grp.MapGet("/corrections", async (RtmReportService svc, HttpContext ctx) =>
+        grp.MapGet("/corrections", async (string? date, RtmReportService svc, HttpContext ctx) =>
         {
             if (Deny(ctx) is { } deny) return deny;
-            return Results.Ok(await svc.GetCorrectionsAsync());
+            var d = date != null && DateOnly.TryParse(date, out var parsed)
+                ? parsed : DateOnly.FromDateTime(DateTime.Today);
+            return Results.Ok(await svc.GetCorrectionsAsync(d));
         });
 
         grp.MapPost("/mark-sent", async (MarkSentRequest req, RtmReportService svc, HttpContext ctx) =>
@@ -1057,15 +1066,14 @@ public static class RtmReportEndpointMapper
             return Results.File(bytes, ExcelHeaders(ctx, $"WIC_Attendance_{from:yyyy-MM-dd}_to_{to:yyyy-MM-dd}.xlsx"));
         });
 
-        grp.MapGet("/download/corrections", async (RtmReportService svc, HttpContext ctx) =>
+        grp.MapGet("/download/corrections", async (string? date, RtmReportService svc, HttpContext ctx) =>
         {
             if (Deny(ctx) is { } deny) return deny;
-            var corr = await svc.GetCorrectionsAsync();
-            var today = DateOnly.FromDateTime(DateTime.Today);
-            var from = DateOnly.TryParse(corr.LastSent?.PeriodFrom, out var f) ? f : today;
-            var to = DateOnly.TryParse(corr.LastSent?.PeriodTo, out var t2) ? t2 : today;
-            var bytes = await svc.ExportCorrectionsToExcelAsync(corr, ResolveActor(ctx), from, to);
-            return Results.File(bytes, ExcelHeaders(ctx, $"WIC_Corrections_{from:yyyy-MM-dd}_to_{to:yyyy-MM-dd}.xlsx"));
+            var d = date != null && DateOnly.TryParse(date, out var parsed)
+                ? parsed : DateOnly.FromDateTime(DateTime.Today);
+            var corr = await svc.GetCorrectionsAsync(d);
+            var bytes = await svc.ExportCorrectionsToExcelAsync(corr, ResolveActor(ctx), d);
+            return Results.File(bytes, ExcelHeaders(ctx, $"WIC_Corrections_{d:yyyy-MM-dd}.xlsx"));
         });
     }
 }

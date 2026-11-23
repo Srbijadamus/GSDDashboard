@@ -999,6 +999,7 @@
     },
     "startDate": "Startdatum",
     "week": "Woche (Montag)",
+    "day": "Tag",
     "location": "Standort",
     "closed": "Geschlossen",
     "uncovered": "Nicht besetzt",
@@ -1011,19 +1012,19 @@
     "copied": "In die Zwischenablage kopiert",
     "copyFailed": "Kopieren fehlgeschlagen",
     "lastSent": "Zuletzt gesendet {{when}} von {{who}}",
-    "noChanges": "Keine Änderungen seit {{when}}",
+    "noChanges": "Keine Änderungen für {{day}}",
     "sendWeeklyFirst": "Zuerst eine Wochenvorschau senden",
     "openDays": "Offene Tage",
     "daysWithPresence": "Tage mit Anwesenheit",
     "date": "Datum",
-    "before": "Vorher",
-    "now": "Jetzt",
+    "plannedHeader": "Geplant",
+    "actualHeader": "Tatsächlich",
     "loading": "Lädt…",
     "error": "Laden fehlgeschlagen"
   },
   "whatsNew": {
     "title": "Was ist neu",
-    "body": "Neu am 23. November:\n• RTM Reports: neue Spalte \"Öffnungszeiten\" zeigt, wann jedes WIC geöffnet ist – auf dem Bildschirm, beim Kopieren für E-Mail und in Excel.\n• RTM Reports: hervorgehobene Zellen sind jetzt im dunklen und hellen Modus gut lesbar.",
+    "body": "Neu am 23. November:\n• RTM Reports: neue Spalte \"Öffnungszeiten\" zeigt, wann jedes WIC geöffnet ist – auf dem Bildschirm, beim Kopieren für E-Mail und in Excel.\n• RTM Reports: hervorgehobene Zellen sind jetzt im dunklen und hellen Modus gut lesbar.\n• RTM Reports: Tageskorrekturen zeigen jetzt die Änderungen für einen gewählten Tag (Geplant vs. Tatsächlich).",
     "menu": "Was ist neu",
     "dismiss": "Verstanden"
   }

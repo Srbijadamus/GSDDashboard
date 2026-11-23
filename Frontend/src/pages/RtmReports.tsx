@@ -63,6 +63,18 @@ function nextMonday(): string {
 function todayStr(): string {
   return localDate(new Date())
 }
+// Monday..Friday of the current week (the week that today falls in).
+function currentWeekWorkdays(): string[] {
+  const t = new Date()
+  const dow = (t.getDay() + 6) % 7 // Mon=0 … Sun=6
+  const monday = new Date(t)
+  monday.setDate(t.getDate() - dow)
+  return [0, 1, 2, 3, 4].map(i => {
+    const d = new Date(monday)
+    d.setDate(monday.getDate() + i)
+    return localDate(d)
+  })
+}
 
 const WEEKDAYS_EN = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
 const WEEKDAYS_DE = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"]
@@ -233,6 +245,7 @@ export default function RtmReports() {
   const [tab, setTab] = useState<Tab>("weekly")
   const [startDate, setStartDate] = useState(() => nextMonday())
   const [monday, setMonday] = useState(() => lastMonday())
+  const [corrDate, setCorrDate] = useState(() => todayStr())
   const [copyState, setCopyState] = useState<string | null>(null)
   const [marking, setMarking] = useState(false)
 
@@ -243,8 +256,8 @@ export default function RtmReports() {
   })
 
   const corrections = useQuery<RtmCorrectionsResponse>({
-    queryKey: ["rtm-corrections"],
-    queryFn: () => apiFetch<RtmCorrectionsResponse>("/api/rtm-reports/corrections"),
+    queryKey: ["rtm-corrections", corrDate],
+    queryFn: () => apiFetch<RtmCorrectionsResponse>(`/api/rtm-reports/corrections?date=${corrDate}`),
     staleTime: 60_000,
     enabled: tab === "corrections",
   })
@@ -319,7 +332,7 @@ export default function RtmReports() {
   // ── Daily corrections ───────────────────────────────────────────────────────
   const correctionsTable = useMemo(() => {
     if (!corrections.data) return null
-    const headers = ["Date", "Location", "Before", "Now"]
+    const headers = ["Date", "Location", "Planned", "Actual"]
     const rows: EmailCell[][] = corrections.data.changes.map(c => [
       { text: c.date },
       { text: correctionLocationLabel(c), bold: true },
@@ -471,30 +484,52 @@ export default function RtmReports() {
       {/* ── Daily corrections ── */}
       {tab === "corrections" && (
         <section className="space-y-3">
-          <div className="bg-raised border border-line-subtle rounded-lg p-4 flex flex-wrap items-center gap-3">
-            <button className={btnCls} onClick={() => correctionsTable && doCopy(correctionsTable.html, correctionsTable.plain)} disabled={!correctionsTable}>
-              <Copy size={14} /> {t("rtmReports.copyEmail")}
-            </button>
-            <button className={btnCls} onClick={() => downloadExcel("/api/rtm-reports/download/corrections", `WIC_Corrections_${todayStr()}.xlsx`)}>
-              <Download size={14} /> {t("rtmReports.downloadExcel")}
-            </button>
-            {corrections.data && !corrections.data.noWeeklySent && corrections.data.lastSent && (
-              <button
-                className="flex items-center gap-2 px-4 py-2 rounded-lg font-semibold text-sm transition-colors duration-fast bg-accent text-white disabled:opacity-50"
-                disabled={marking}
-                onClick={() => doMarkSent("DAILY", todayStr(), corrections.data!.lastSent!.periodTo!)}
-              >
-                <CheckCheck size={14} /> {t("rtmReports.markSent")}
-              </button>
-            )}
-            {corrections.data && !corrections.data.noWeeklySent && corrections.data.lastSent && (
-              <div className="text-xs text-ink-soft ml-auto">
-                {t("rtmReports.lastSent", {
-                  when: corrections.data.lastSent.createdAt,
-                  who: corrections.data.lastSent.createdBy ?? "—",
-                })}
+          <div className="bg-raised border border-line-subtle rounded-lg p-4 space-y-3">
+            <div className="flex flex-wrap items-end gap-3">
+              <div>
+                <label className="block text-xs text-ink-muted mb-1">{t("rtmReports.day")}</label>
+                <input type="date" value={corrDate} onChange={e => setCorrDate(e.target.value)} className={inputCls} />
               </div>
-            )}
+              <div className="flex flex-wrap gap-1.5">
+                {currentWeekWorkdays().map(d => (
+                  <button
+                    key={d}
+                    onClick={() => setCorrDate(d)}
+                    className={[
+                      "px-2.5 py-1.5 rounded-md text-xs font-medium border transition-colors duration-fast",
+                      d === corrDate ? "bg-accent text-white border-accent" : "bg-raised border-line-subtle text-ink hover:bg-hovered",
+                    ].join(" ")}
+                  >
+                    {dayHeader(d, isDe)}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-3">
+              <button className={btnCls} onClick={() => correctionsTable && doCopy(correctionsTable.html, correctionsTable.plain)} disabled={!correctionsTable}>
+                <Copy size={14} /> {t("rtmReports.copyEmail")}
+              </button>
+              <button className={btnCls} onClick={() => downloadExcel(`/api/rtm-reports/download/corrections?date=${corrDate}`, `WIC_Corrections_${corrDate}.xlsx`)}>
+                <Download size={14} /> {t("rtmReports.downloadExcel")}
+              </button>
+              {corrections.data && !corrections.data.noWeeklySent && (
+                <button
+                  className="flex items-center gap-2 px-4 py-2 rounded-lg font-semibold text-sm transition-colors duration-fast bg-accent text-white disabled:opacity-50"
+                  disabled={marking}
+                  onClick={() => doMarkSent("DAILY", corrDate, corrDate)}
+                >
+                  <CheckCheck size={14} /> {t("rtmReports.markSent")}
+                </button>
+              )}
+              {corrections.data && corrections.data.lastSent && (
+                <div className="text-xs text-ink-soft ml-auto">
+                  {t("rtmReports.lastSent", {
+                    when: corrections.data.lastSent.createdAt,
+                    who: corrections.data.lastSent.createdBy ?? "—",
+                  })}
+                </div>
+              )}
+            </div>
           </div>
 
           {corrections.isLoading ? (
@@ -505,7 +540,7 @@ export default function RtmReports() {
             <div className="text-warn-fg text-sm font-medium">{t("rtmReports.sendWeeklyFirst")}</div>
           ) : corrections.data && corrections.data.changes.length === 0 ? (
             <div className="text-good-fg text-sm font-medium">
-              {t("rtmReports.noChanges", { when: corrections.data.lastSent?.createdAt ?? "" })}
+              {t("rtmReports.noChanges", { day: dayHeader(corrDate, isDe) })}
             </div>
           ) : (
             <div className="bg-raised border border-line-subtle rounded-lg overflow-auto">
@@ -514,8 +549,8 @@ export default function RtmReports() {
                   <tr className="bg-sunken">
                     <th className="text-left px-3 py-2 text-xs uppercase tracking-wide text-ink-soft border-b border-line-subtle">{t("rtmReports.date")}</th>
                     <th className="text-left px-3 py-2 text-xs uppercase tracking-wide text-ink-soft border-b border-line-subtle">{t("rtmReports.location")}</th>
-                    <th className="text-left px-3 py-2 text-xs uppercase tracking-wide text-ink-soft border-b border-line-subtle">{t("rtmReports.before")}</th>
-                    <th className="text-left px-3 py-2 text-xs uppercase tracking-wide text-ink-soft border-b border-line-subtle">{t("rtmReports.now")}</th>
+                    <th className="text-left px-3 py-2 text-xs uppercase tracking-wide text-ink-soft border-b border-line-subtle">{t("rtmReports.plannedHeader")}</th>
+                    <th className="text-left px-3 py-2 text-xs uppercase tracking-wide text-ink-soft border-b border-line-subtle">{t("rtmReports.actualHeader")}</th>
                   </tr>
                 </thead>
                 <tbody>
