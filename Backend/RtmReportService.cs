@@ -141,57 +141,23 @@ public class RtmReportService
             if (l.Agents.Count < l.MinRequired)
                 notes.Add($"Only {l.Agents.Count} person instead of {l.MinRequired} in {l.DisplayName}");
 
-        // Presence: a planned agent who did NOT check in AT this centre (kiosk ON_SHIFT or
-        // a manual check-in; home office never counts) is flagged — "not checked in yet"
-        // for today, "not present" for past days. Future days have no presence check.
+        // Presence: a planned agent with NO check-in at all that day (kiosk ON_SHIFT or a
+        // manual check-in, regardless of location and work mode) is flagged — "not checked
+        // in yet" for today, "not present" for past days. Future days have no presence check.
         if (date <= today)
         {
             var kiosk = await GetKioskForDateAsync(date);
-
-            var byPostal = locations
-                .Select(x => (Loc: x, Plz: string.IsNullOrWhiteSpace(x.PostalCode) ? PlzOf(x.LocationCode) : x.PostalCode.Trim()))
-                .Where(x => x.Plz != null)
-                .GroupBy(x => x.Plz!)
-                .ToDictionary(g => g.Key, g => g.Select(x => x.Loc).ToList());
-
-            var plannedByAgent = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
-            foreach (var l in ordered)
-                foreach (var a in l.Agents)
-                {
-                    if (!plannedByAgent.TryGetValue(a.EmployeeId, out var list))
-                        plannedByAgent[a.EmployeeId] = list = new List<string>();
-                    list.Add(l.LocationCode);
-                }
-
-            var presentByCode = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
-            foreach (var r in kiosk.Values)
-            {
-                if (!PresentStatuses.Contains(r.AttendanceStatus ?? "")) continue;
-                if (string.Equals(r.DayWorkLocation?.Trim(), "HOME_OFFICE", StringComparison.OrdinalIgnoreCase)) continue;
-
-                var mapped = MapKioskCenterToLocation(r.DayWicCenterLocation, byPostal);
-                List<string> targets;
-                if (mapped != null) targets = new List<string> { mapped };
-                else if (plannedByAgent.TryGetValue(r.EmployeeId, out var list)) targets = list;
-                else targets = new List<string>();
-
-                foreach (var code in targets)
-                {
-                    if (!presentByCode.TryGetValue(code, out var emps))
-                        presentByCode[code] = emps = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                    emps.Add(r.EmployeeId);
-                }
-            }
+            var presentIds = new HashSet<string>(
+                kiosk.Values
+                    .Where(r => PresentStatuses.Contains(r.AttendanceStatus ?? ""))
+                    .Select(r => r.EmployeeId),
+                StringComparer.OrdinalIgnoreCase);
 
             var verb = date == today ? "not checked in yet" : "not present";
             foreach (var l in ordered)
-            {
-                presentByCode.TryGetValue(l.LocationCode, out var emps);
-                var present = emps ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 foreach (var a in l.Agents)
-                    if (!present.Contains(a.EmployeeId))
+                    if (!presentIds.Contains(a.EmployeeId))
                         notes.Add($"{l.DisplayName}: {a.Name} {verb}");
-            }
         }
 
         return new RtmOccupancyResponse(
