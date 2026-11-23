@@ -995,7 +995,8 @@
     "tab": {
       "weekly": "Weekly forecast",
       "corrections": "Daily corrections",
-      "lastWeek": "Last week attendance"
+      "lastWeek": "Last week attendance",
+      "occupancy": "Today's occupancy"
     },
     "startDate": "Start date",
     "week": "Week (Monday)",
@@ -1019,12 +1020,19 @@
     "date": "Date",
     "plannedHeader": "Planned",
     "actualHeader": "Actual",
+    "occupancyTitle": "WIC Occupancy Overview",
+    "openLocations": "Open locations",
+    "plannedEngineers": "Planned engineers",
+    "assignedEngineer": "Assigned Engineer",
+    "allCovered": "All WICs are covered today.",
+    "uncoveredLine": "Uncovered: {{locations}}",
+    "followingToConsider": "Following to be considered:",
     "loading": "Loading…",
     "error": "Failed to load"
   },
   "whatsNew": {
     "title": "What's new",
-    "body": "What's new for 23 November:\n• RTM Reports: new column \"Opening hours\" shows when each WIC is open, on screen, in Copy for email and in Excel.\n• RTM Reports: highlighted cells are now easy to read in dark and light mode.\n• RTM Reports: daily corrections now show the changes for one selected day (Planned vs Actual).",
+    "body": "What's new for 23 November:\n• RTM Reports: new column \"Opening hours\" shows when each WIC is open, on screen, in Copy for email and in Excel.\n• RTM Reports: highlighted cells are now easy to read in dark and light mode.\n• RTM Reports: daily corrections now show the changes for one selected day (Planned vs Actual).\n• RTM Reports: new tab \"Today's occupancy\" creates the daily WIC occupancy e-mail with suggested notes (understaffing, lateness).",
     "menu": "What's new",
     "dismiss": "Got it"
   }

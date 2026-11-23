@@ -1,7 +1,7 @@
-import { useMemo, useState, type ReactNode } from "react"
+import { useEffect, useMemo, useState, type ReactNode } from "react"
 import { useTranslation } from "react-i18next"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { Copy, Download, CheckCheck, CalendarDays, CalendarRange, ClipboardCheck } from "lucide-react"
+import { Copy, Download, CheckCheck, CalendarDays, CalendarRange, ClipboardCheck, ListChecks } from "lucide-react"
 import { apiFetch, downloadExcel } from "../api/client"
 
 // ── API types (camelCase, as serialised by the backend) ───────────────────────
@@ -30,7 +30,11 @@ interface RtmCorrectionRow { date: string; locationCode: string; location: strin
 interface RtmWeeklyResponse { plan: RtmPlanResponse; lastWeeklySent: RtmSnapshotInfo | null }
 interface RtmCorrectionsResponse { noWeeklySent: boolean; lastSent: RtmSnapshotInfo | null; changes: RtmCorrectionRow[] }
 
-type Tab = "weekly" | "corrections" | "lastWeek"
+interface RtmOccupancyAgent { employeeId: string; name: string; start: string | null; end: string | null }
+interface RtmOccupancyLocation { locationCode: string; displayName: string; city: string; agents: RtmOccupancyAgent[]; minRequired: number }
+interface RtmOccupancyResponse { date: string; openLocationCount: number; engineerCount: number; locations: RtmOccupancyLocation[]; uncovered: string[]; notes: string[] }
+
+type Tab = "weekly" | "corrections" | "lastWeek" | "occupancy"
 
 // ── Local-date helpers (server runs Europe/Berlin) ────────────────────────────
 
@@ -85,6 +89,14 @@ function dayHeader(dateStr: string, de = false): string {
   const dd = String(d.getDate()).padStart(2, "0")
   const mm = String(d.getMonth() + 1).padStart(2, "0")
   return `${wd} ${dd}.${mm}.`
+}
+// "Mon 23.11.2026" (EN) / "Mo 23.11.2026" (DE) — the occupancy title date (with year).
+function occTitleDate(dateStr: string, de = false): string {
+  const d = new Date(dateStr + "T00:00:00")
+  const wd = (de ? WEEKDAYS_DE : WEEKDAYS_EN)[d.getDay()]
+  const dd = String(d.getDate()).padStart(2, "0")
+  const mm = String(d.getMonth() + 1).padStart(2, "0")
+  return `${wd} ${dd}.${mm}.${d.getFullYear()}`
 }
 
 // Workdays (Mon–Fri) are always shown; a weekend day is shown only if at least one
@@ -248,6 +260,8 @@ export default function RtmReports() {
   const [corrDate, setCorrDate] = useState(() => todayStr())
   const [copyState, setCopyState] = useState<string | null>(null)
   const [marking, setMarking] = useState(false)
+  const [occDate, setOccDate] = useState(() => todayStr())
+  const [notesText, setNotesText] = useState("")
 
   const weekly = useQuery<RtmWeeklyResponse>({
     queryKey: ["rtm-weekly", startDate],
@@ -268,6 +282,17 @@ export default function RtmReports() {
     staleTime: 60_000,
     enabled: tab === "lastWeek",
   })
+
+  const occupancy = useQuery<RtmOccupancyResponse>({
+    queryKey: ["rtm-occupancy", occDate],
+    queryFn: () => apiFetch<RtmOccupancyResponse>(`/api/rtm-reports/occupancy?date=${occDate}`),
+    staleTime: 60_000,
+    enabled: tab === "occupancy",
+  })
+
+  useEffect(() => {
+    if (occupancy.data) setNotesText(occupancy.data.notes.join("\n"))
+  }, [occupancy.data?.date])
 
   const flash = (msg: string) => {
     setCopyState(msg)
@@ -342,6 +367,31 @@ export default function RtmReports() {
     return buildReportTable(headers, rows)
   }, [corrections.data])
 
+  // ── Today's occupancy (daily RTM e-mail) ────────────────────────────────────
+  const occupancyEmail = useMemo(() => {
+    if (!occupancy.data) return null
+    const occ = occupancy.data
+    const title = `WIC Occupancy Overview – ${occTitleDate(occ.date)}`
+    const summary = `Open locations: ${occ.openLocationCount} | Planned engineers: ${occ.engineerCount}`
+    const headers = ["Location", "Assigned Engineer"]
+    const rows: EmailCell[][] = occ.locations.flatMap(loc =>
+      loc.agents.map(a => [{ text: loc.displayName }, { text: a.name }])
+    )
+    const table = buildReportTable(headers, rows)
+    const coverage = occ.uncovered.length === 0 ? "All WICs are covered today." : `Uncovered: ${occ.uncovered.join(", ")}`
+    const notes = notesText.trim() ? notesText : occ.notes.join("\n")
+    const html =
+      '<div style="font-family:Arial,sans-serif;">' +
+      `<h3 style="margin:0 0 6px;">${escapeHtml(title)}</h3>` +
+      `<p style="font-size:12px;margin:0 0 10px;">${escapeHtml(summary)}</p>` +
+      table.html +
+      `<p style="font-size:12px;font-weight:bold;margin:10px 0 4px;">${escapeHtml(coverage)}</p>` +
+      `<p style="font-size:12px;margin:0;"><b>Following to be considered:</b><br/>${escapeHtml(notes)}</p>` +
+      "</div>"
+    const plain = [title, summary, "", table.plain, "", coverage, "", "Following to be considered:", notes].join("\n")
+    return { html, plain }
+  }, [occupancy.data, notesText])
+
   const inputCls = "bg-sunken border border-line-subtle text-ink py-[6px] px-[10px] rounded-[6px] text-[13px] outline-none focus:border-accent"
 
   const btnCls =
@@ -382,6 +432,7 @@ export default function RtmReports() {
         {tabBtn("weekly", t("rtmReports.tab.weekly"), <CalendarRange size={15} />)}
         {tabBtn("corrections", t("rtmReports.tab.corrections"), <ClipboardCheck size={15} />)}
         {tabBtn("lastWeek", t("rtmReports.tab.lastWeek"), <CalendarDays size={15} />)}
+        {tabBtn("occupancy", t("rtmReports.tab.occupancy"), <ListChecks size={15} />)}
       </div>
 
       {/* Feedback */}
@@ -644,6 +695,86 @@ export default function RtmReports() {
                 </tbody>
               </table>
             </div>
+          )}
+        </section>
+      )}
+
+      {/* ── Today's occupancy ── */}
+      {tab === "occupancy" && (
+        <section className="space-y-3">
+          <div className="bg-raised border border-line-subtle rounded-lg p-4 flex flex-wrap items-end gap-4">
+            <div>
+              <label className="block text-xs text-ink-muted mb-1">{t("rtmReports.day")}</label>
+              <input type="date" value={occDate} onChange={e => setOccDate(e.target.value)} className={inputCls} />
+            </div>
+            <div className="flex gap-2">
+              <button className={btnCls} onClick={() => occupancyEmail && doCopy(occupancyEmail.html, occupancyEmail.plain)} disabled={!occupancyEmail}>
+                <Copy size={14} /> {t("rtmReports.copyEmail")}
+              </button>
+              <button className={btnCls} onClick={() => downloadExcel(`/api/rtm-reports/download/occupancy?date=${occDate}`, `WIC_Occupancy_${occDate}.xlsx`)}>
+                <Download size={14} /> {t("rtmReports.downloadExcel")}
+              </button>
+            </div>
+          </div>
+
+          {occupancy.isLoading ? (
+            <div className="text-ink-soft text-sm">{t("rtmReports.loading")}</div>
+          ) : occupancy.isError || !occupancy.data ? (
+            <div className="text-crit-fg text-sm">{t("rtmReports.error")}</div>
+          ) : (
+            <>
+              <h2 className="text-lg font-semibold text-ink">
+                {t("rtmReports.occupancyTitle")} – {occTitleDate(occupancy.data.date, isDe)}
+              </h2>
+
+              <div className="flex items-center gap-6">
+                <div>
+                  <div className="text-2xl font-bold text-ink font-mono">{occupancy.data.openLocationCount}</div>
+                  <div className="text-xs text-ink-muted">{t("rtmReports.openLocations")}</div>
+                </div>
+                <div className="text-2xl font-bold text-ink-muted">|</div>
+                <div>
+                  <div className="text-2xl font-bold text-ink font-mono">{occupancy.data.engineerCount}</div>
+                  <div className="text-xs text-ink-muted">{t("rtmReports.plannedEngineers")}</div>
+                </div>
+              </div>
+
+              <div className="bg-raised border border-line-subtle rounded-lg overflow-auto">
+                <table className="w-full text-sm border-collapse">
+                  <thead>
+                    <tr className="bg-sunken">
+                      <th className="text-left px-3 py-2 text-xs uppercase tracking-wide text-ink-soft border-b border-line-subtle">{t("rtmReports.location")}</th>
+                      <th className="text-left px-3 py-2 text-xs uppercase tracking-wide text-ink-soft border-b border-line-subtle">{t("rtmReports.assignedEngineer")}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {occupancy.data.locations.flatMap(loc =>
+                      loc.agents.map(a => (
+                        <tr key={`${loc.locationCode}-${a.employeeId}`} className="border-b border-line-subtle">
+                          <td className="px-3 py-2 text-ink font-medium">{loc.displayName}</td>
+                          <td className="px-3 py-2 text-ink">{a.name}</td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className={occupancy.data.uncovered.length === 0 ? "text-good-fg text-sm font-medium" : "text-warn-fg text-sm font-medium"}>
+                {occupancy.data.uncovered.length === 0
+                  ? t("rtmReports.allCovered")
+                  : t("rtmReports.uncoveredLine", { locations: occupancy.data.uncovered.join(", ") })}
+              </div>
+
+              <div className="space-y-1">
+                <label className="block text-xs text-ink-muted">{t("rtmReports.followingToConsider")}</label>
+                <textarea
+                  className="w-full bg-sunken border border-line-subtle text-ink rounded-[6px] p-3 text-[13px] min-h-[120px] outline-none focus:border-accent"
+                  value={notesText}
+                  onChange={e => setNotesText(e.target.value)}
+                />
+              </div>
+            </>
           )}
         </section>
       )}

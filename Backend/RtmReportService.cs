@@ -43,6 +43,19 @@ public record RtmCorrectionsResponse(bool NoWeeklySent, RtmSnapshotInfo? LastSen
 
 public record MarkSentRequest(string ReportType, string? PeriodFrom, string? PeriodTo);
 
+public record RtmOccupancyAgent(string EmployeeId, string Name, string? Start, string? End);
+
+/// <summary>One open, staffed WIC location on the occupancy day, with its assigned engineers
+/// and the minimum headcount it needs. Closed and empty (uncovered) locations are not listed.</summary>
+public record RtmOccupancyLocation(
+    string LocationCode, string DisplayName, string City,
+    List<RtmOccupancyAgent> Agents, int MinRequired);
+
+/// <summary>The "Today's occupancy" report — the daily WIC occupancy e-mail content.</summary>
+public record RtmOccupancyResponse(
+    string Date, int OpenLocationCount, int EngineerCount,
+    List<RtmOccupancyLocation> Locations, List<string> Uncovered, List<string> Notes);
+
 // ── Service ────────────────────────────────────────────────────────────────────
 
 /// <summary>
@@ -72,6 +85,142 @@ public class RtmReportService
 
     public async Task<RtmPlanResponse> GetPlanAsync(DateOnly from, DateOnly to)
         => await LoadPlanAsync(from, to);
+
+    // ── Today's occupancy ──────────────────────────────────────────────────────
+
+    /// <summary>
+    /// One open WIC day for the "Today's occupancy" tab: the open-location count, the
+    /// planned-engineer count and one row per assigned engineer (the daily RTM e-mail).
+    /// Reuses <see cref="LoadPlanAsync"/> for the plan itself (no new coverage logic) and
+    /// only adds the per-location minimum, the "Uncovered" set and the suggested notes.
+    /// </summary>
+    public async Task<RtmOccupancyResponse> GetOccupancyAsync(DateOnly date)
+    {
+        var plan = await LoadPlanAsync(date, date);
+
+        var locations = await _db.WicLocations.Where(l => l.IsActive).ToListAsync();
+        var locByCode = locations.ToDictionary(l => l.LocationCode, StringComparer.OrdinalIgnoreCase);
+        var allHours = await _db.WicOpeningHours.ToListAsync();
+
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        int dow = (int)date.DayOfWeek;
+
+        var occ = new List<RtmOccupancyLocation>();
+        var openTimeByCode = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+        var uncovered = new List<string>();
+
+        foreach (var loc in plan.Locations)
+        {
+            var day = loc.Days.FirstOrDefault();
+            if (day == null || day.Status == "CLOSED") continue;
+
+            locByCode.TryGetValue(loc.LocationCode, out var locInfo);
+            var hours = WicHoursResolver.Resolve(allHours, loc.LocationCode, locInfo?.LocationCodeLegacy, dow, date);
+            int minReq = hours?.MinRequired ?? locInfo?.MinAgentsRequired ?? 1;
+
+            if (day.Status == "UNCOVERED")
+            {
+                uncovered.Add(loc.DisplayName);
+                continue;
+            }
+
+            openTimeByCode[loc.LocationCode] = hours?.OpenTime;
+            occ.Add(new RtmOccupancyLocation(
+                loc.LocationCode, loc.DisplayName, loc.City,
+                day.Agents.Select(a => new RtmOccupancyAgent(a.EmployeeId, a.Name, a.Start, a.End)).ToList(),
+                minReq));
+        }
+
+        var ordered = occ.OrderBy(l => l.DisplayName, StringComparer.OrdinalIgnoreCase).ToList();
+        var uncoveredOrdered = uncovered.OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToList();
+        int openCount = ordered.Count + uncoveredOrdered.Count;
+        int engineerCount = ordered.Sum(l => l.Agents.Count);
+
+        var notes = new List<string>();
+
+        // (a) Understaffing: open but fewer planned than the minimum.
+        foreach (var l in ordered)
+            if (l.Agents.Count < l.MinRequired)
+                notes.Add($"Only {l.Agents.Count} person instead of {l.MinRequired} in {l.DisplayName}");
+
+        // (b)/(c) need kiosk check-ins — only meaningful for today and past days.
+        if (date <= today)
+        {
+            var kiosk = await GetKioskForDateAsync(date);
+
+            var byPostal = locations
+                .Select(x => (Loc: x, Plz: string.IsNullOrWhiteSpace(x.PostalCode) ? PlzOf(x.LocationCode) : x.PostalCode.Trim()))
+                .Where(x => x.Plz != null)
+                .GroupBy(x => x.Plz!)
+                .ToDictionary(g => g.Key, g => g.Select(x => x.Loc).ToList());
+
+            var plannedByAgent = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+            foreach (var l in ordered)
+                foreach (var a in l.Agents)
+                {
+                    if (!plannedByAgent.TryGetValue(a.EmployeeId, out var list))
+                        plannedByAgent[a.EmployeeId] = list = new List<string>();
+                    list.Add(l.LocationCode);
+                }
+
+            var firstInByCode = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var presentByCode = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var r in kiosk.Values)
+            {
+                if (!PresentStatuses.Contains(r.AttendanceStatus ?? "")) continue;
+                if (string.Equals(r.DayWorkLocation?.Trim(), "HOME_OFFICE", StringComparison.OrdinalIgnoreCase)) continue;
+
+                var mapped = MapKioskCenterToLocation(r.DayWicCenterLocation, byPostal);
+                List<string> targets;
+                if (mapped != null) targets = new List<string> { mapped };
+                else if (plannedByAgent.TryGetValue(r.EmployeeId, out var list)) targets = list;
+                else targets = new List<string>();
+
+                foreach (var code in targets)
+                {
+                    if (!presentByCode.TryGetValue(code, out var emps))
+                        presentByCode[code] = emps = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    emps.Add(r.EmployeeId);
+
+                    var hhmm = ToHhMm(r.CheckInTime);
+                    if (hhmm != null &&
+                        (!firstInByCode.TryGetValue(code, out var cur) || string.CompareOrdinal(hhmm, cur) < 0))
+                        firstInByCode[code] = hhmm;
+                }
+            }
+
+            // (b) Lateness: first check-in more than 15 minutes after the centre opened.
+            foreach (var l in ordered)
+            {
+                if (!openTimeByCode.TryGetValue(l.LocationCode, out var open) || string.IsNullOrWhiteSpace(open)) continue;
+                if (!firstInByCode.TryGetValue(l.LocationCode, out var firstIn)) continue;
+                var lateMin = Minutes(firstIn) - Minutes(open);
+                if (lateMin > 15)
+                    notes.Add($"{lateMin} min lateness in {l.DisplayName}");
+            }
+
+            // (c) Planned but not checked in by now — today only.
+            if (date == today)
+                foreach (var l in ordered)
+                {
+                    presentByCode.TryGetValue(l.LocationCode, out var emps);
+                    var present = emps ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    if (l.Agents.Any(a => !present.Contains(a.EmployeeId)))
+                        notes.Add($"{l.DisplayName}: not checked in yet");
+                }
+        }
+
+        return new RtmOccupancyResponse(
+            date.ToString("yyyy-MM-dd"), openCount, engineerCount, ordered, uncoveredOrdered, notes);
+    }
+
+    private static int Minutes(string hhmm)
+    {
+        var parts = hhmm.Split(':');
+        return parts.Length >= 2 && int.TryParse(parts[0], out var h) && int.TryParse(parts[1], out var m)
+            ? h * 60 + m : 0;
+    }
 
     /// <summary>Loads and resolves the WIC plan for [from, to] through the same primitives
     /// ForecastService uses, then projects the contributing agents into name + time.</summary>
@@ -637,6 +786,71 @@ public class RtmReportService
         return ms.ToArray();
     }
 
+    public async Task<byte[]> ExportOccupancyToExcelAsync(RtmOccupancyResponse occ, DateOnly date, string? actor)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.Worksheets.Add("WIC Occupancy");
+        const int lastCol = 2;
+        ApplyTitle(ws, "WIC Occupancy Overview", date, date, actor, lastCol);
+
+        var summary = ws.Cell(3, 1);
+        summary.Value = $"Open locations: {occ.OpenLocationCount} | Planned engineers: {occ.EngineerCount}";
+        summary.Style.Font.Bold = true;
+        ws.Range(3, 1, 3, 2).Merge();
+
+        const int headerRow = 5;
+        ws.Cell(headerRow, 1).Value = "Location";
+        ws.Cell(headerRow, 2).Value = "Assigned Engineer";
+        StyleHeaderRow(ws, headerRow, lastCol);
+
+        var r = headerRow + 1;
+        var parity = 0;
+        foreach (var loc in occ.Locations)
+        {
+            foreach (var a in loc.Agents)
+            {
+                var lc = ws.Cell(r, 1);
+                lc.Value = loc.DisplayName;
+                ws.Cell(r, 2).Value = a.Name;
+                if (parity % 2 == 1)
+                {
+                    lc.Style.Fill.BackgroundColor = AltRowBg;
+                    ws.Cell(r, 2).Style.Fill.BackgroundColor = AltRowBg;
+                }
+                r++;
+            }
+            parity++;
+        }
+        int lastDataRow = r - 1;
+
+        r++; // blank row
+        var cov = ws.Cell(r, 1);
+        cov.Value = occ.Uncovered.Count == 0 ? "All WICs are covered today." : $"Uncovered: {string.Join(", ", occ.Uncovered)}";
+        cov.Style.Font.Bold = true;
+        cov.Style.Font.FontColor = occ.Uncovered.Count == 0 ? XLColor.FromHtml("#2E7D32") : XLColor.FromHtml("#C00000");
+        ws.Range(r, 1, r, 2).Merge();
+        r += 2;
+
+        ws.Cell(r, 1).Value = "Following to be considered:";
+        ws.Cell(r, 1).Style.Font.Bold = true;
+        r++;
+        foreach (var n in occ.Notes)
+        {
+            ws.Cell(r, 1).Value = n;
+            ws.Range(r, 1, r, 2).Merge();
+            r++;
+        }
+
+        ws.Column(1).Width = 34;
+        ws.Column(2).Width = 34;
+        ThinBorders(ws, headerRow, Math.Max(lastDataRow, headerRow), lastCol);
+        ApplyTableSetup(ws, headerRow, lastCol, Math.Max(lastDataRow, headerRow));
+
+        using var ms = new MemoryStream();
+        wb.SaveAs(ms);
+        return ms.ToArray();
+    }
+
     // ── Private helpers ────────────────────────────────────────────────────────
 
     private static (string? Start, string? End) WorkingWindow(ShiftEntry? sh, WicShiftEntry? onSite)
@@ -1023,6 +1237,14 @@ public static class RtmReportEndpointMapper
             return Results.Ok(await svc.GetCorrectionsAsync(d));
         });
 
+        grp.MapGet("/occupancy", async (string? date, RtmReportService svc, HttpContext ctx) =>
+        {
+            if (Deny(ctx) is { } deny) return deny;
+            var d = date != null && DateOnly.TryParse(date, out var parsed)
+                ? parsed : DateOnly.FromDateTime(DateTime.Today);
+            return Results.Ok(await svc.GetOccupancyAsync(d));
+        });
+
         grp.MapPost("/mark-sent", async (MarkSentRequest req, RtmReportService svc, HttpContext ctx) =>
         {
             if (Deny(ctx) is { } deny) return deny;
@@ -1074,6 +1296,16 @@ public static class RtmReportEndpointMapper
             var corr = await svc.GetCorrectionsAsync(d);
             var bytes = await svc.ExportCorrectionsToExcelAsync(corr, ResolveActor(ctx), d);
             return Results.File(bytes, ExcelHeaders(ctx, $"WIC_Corrections_{d:yyyy-MM-dd}.xlsx"));
+        });
+
+        grp.MapGet("/download/occupancy", async (string? date, RtmReportService svc, HttpContext ctx) =>
+        {
+            if (Deny(ctx) is { } deny) return deny;
+            var d = date != null && DateOnly.TryParse(date, out var parsed)
+                ? parsed : DateOnly.FromDateTime(DateTime.Today);
+            var occ = await svc.GetOccupancyAsync(d);
+            var bytes = await svc.ExportOccupancyToExcelAsync(occ, d, ResolveActor(ctx));
+            return Results.File(bytes, ExcelHeaders(ctx, $"WIC_Occupancy_{d:yyyy-MM-dd}.xlsx"));
         });
     }
 }

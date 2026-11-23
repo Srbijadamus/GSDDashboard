@@ -995,7 +995,8 @@
     "tab": {
       "weekly": "Wochenvorschau",
       "corrections": "Tägliche Korrekturen",
-      "lastWeek": "Anwesenheit letzte Woche"
+      "lastWeek": "Anwesenheit letzte Woche",
+      "occupancy": "Heutige Besetzung"
     },
     "startDate": "Startdatum",
     "week": "Woche (Montag)",
@@ -1019,12 +1020,19 @@
     "date": "Datum",
     "plannedHeader": "Geplant",
     "actualHeader": "Tatsächlich",
+    "occupancyTitle": "WIC-Besetzungsübersicht",
+    "openLocations": "Offene Standorte",
+    "plannedEngineers": "Geplante Ingenieure",
+    "assignedEngineer": "Zugewiesener Ingenieur",
+    "allCovered": "Alle WICs sind heute besetzt.",
+    "uncoveredLine": "Nicht besetzt: {{locations}}",
+    "followingToConsider": "Folgendes ist zu berücksichtigen:",
     "loading": "Lädt…",
     "error": "Laden fehlgeschlagen"
   },
   "whatsNew": {
     "title": "Was ist neu",
-    "body": "Neu am 23. November:\n• RTM Reports: neue Spalte \"Öffnungszeiten\" zeigt, wann jedes WIC geöffnet ist – auf dem Bildschirm, beim Kopieren für E-Mail und in Excel.\n• RTM Reports: hervorgehobene Zellen sind jetzt im dunklen und hellen Modus gut lesbar.\n• RTM Reports: Tageskorrekturen zeigen jetzt die Änderungen für einen gewählten Tag (Geplant vs. Tatsächlich).",
+    "body": "Neu am 23. November:\n• RTM Reports: neue Spalte \"Öffnungszeiten\" zeigt, wann jedes WIC geöffnet ist – auf dem Bildschirm, beim Kopieren für E-Mail und in Excel.\n• RTM Reports: hervorgehobene Zellen sind jetzt im dunklen und hellen Modus gut lesbar.\n• RTM Reports: Tageskorrekturen zeigen jetzt die Änderungen für einen gewählten Tag (Geplant vs. Tatsächlich).\n• RTM Reports: neuer Tab \"Heutige Besetzung\" erstellt die tägliche WIC-Besetzungs-E-Mail mit vorgeschlagenen Hinweisen (Unterbesetzung, Verspätung).",
     "menu": "Was ist neu",
     "dismiss": "Verstanden"
   }
