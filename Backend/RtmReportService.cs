@@ -106,7 +106,6 @@ public class RtmReportService
         int dow = (int)date.DayOfWeek;
 
         var occ = new List<RtmOccupancyLocation>();
-        var openTimeByCode = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
         var uncovered = new List<string>();
 
         foreach (var loc in plan.Locations)
@@ -124,7 +123,6 @@ public class RtmReportService
                 continue;
             }
 
-            openTimeByCode[loc.LocationCode] = hours?.OpenTime;
             occ.Add(new RtmOccupancyLocation(
                 loc.LocationCode, loc.DisplayName, loc.City,
                 day.Agents.Select(a => new RtmOccupancyAgent(a.EmployeeId, a.Name, a.Start, a.End)).ToList(),
@@ -143,7 +141,9 @@ public class RtmReportService
             if (l.Agents.Count < l.MinRequired)
                 notes.Add($"Only {l.Agents.Count} person instead of {l.MinRequired} in {l.DisplayName}");
 
-        // (b)/(c) need kiosk check-ins — only meaningful for today and past days.
+        // Presence: a planned agent who did NOT check in AT this centre (kiosk ON_SHIFT or
+        // a manual check-in; home office never counts) is flagged — "not checked in yet"
+        // for today, "not present" for past days. Future days have no presence check.
         if (date <= today)
         {
             var kiosk = await GetKioskForDateAsync(date);
@@ -163,9 +163,7 @@ public class RtmReportService
                     list.Add(l.LocationCode);
                 }
 
-            var firstInByCode = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             var presentByCode = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
-
             foreach (var r in kiosk.Values)
             {
                 if (!PresentStatuses.Contains(r.AttendanceStatus ?? "")) continue;
@@ -182,44 +180,22 @@ public class RtmReportService
                     if (!presentByCode.TryGetValue(code, out var emps))
                         presentByCode[code] = emps = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                     emps.Add(r.EmployeeId);
-
-                    var hhmm = ToHhMm(r.CheckInTime);
-                    if (hhmm != null &&
-                        (!firstInByCode.TryGetValue(code, out var cur) || string.CompareOrdinal(hhmm, cur) < 0))
-                        firstInByCode[code] = hhmm;
                 }
             }
 
-            // (b) Lateness: first check-in more than 15 minutes after the centre opened.
+            var verb = date == today ? "not checked in yet" : "not present";
             foreach (var l in ordered)
             {
-                if (!openTimeByCode.TryGetValue(l.LocationCode, out var open) || string.IsNullOrWhiteSpace(open)) continue;
-                if (!firstInByCode.TryGetValue(l.LocationCode, out var firstIn)) continue;
-                var lateMin = Minutes(firstIn) - Minutes(open);
-                if (lateMin > 15)
-                    notes.Add($"{lateMin} min lateness in {l.DisplayName}");
+                presentByCode.TryGetValue(l.LocationCode, out var emps);
+                var present = emps ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var a in l.Agents)
+                    if (!present.Contains(a.EmployeeId))
+                        notes.Add($"{l.DisplayName}: {a.Name} {verb}");
             }
-
-            // (c) Planned but not checked in by now — today only.
-            if (date == today)
-                foreach (var l in ordered)
-                {
-                    presentByCode.TryGetValue(l.LocationCode, out var emps);
-                    var present = emps ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                    if (l.Agents.Any(a => !present.Contains(a.EmployeeId)))
-                        notes.Add($"{l.DisplayName}: not checked in yet");
-                }
         }
 
         return new RtmOccupancyResponse(
             date.ToString("yyyy-MM-dd"), openCount, engineerCount, ordered, uncoveredOrdered, notes);
-    }
-
-    private static int Minutes(string hhmm)
-    {
-        var parts = hhmm.Split(':');
-        return parts.Length >= 2 && int.TryParse(parts[0], out var h) && int.TryParse(parts[1], out var m)
-            ? h * 60 + m : 0;
     }
 
     /// <summary>Loads and resolves the WIC plan for [from, to] through the same primitives

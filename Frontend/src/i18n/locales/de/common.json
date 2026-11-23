@@ -1032,7 +1032,7 @@
   },
   "whatsNew": {
     "title": "Was ist neu",
-    "body": "Neu am 23. November:\n• RTM Reports: neue Spalte \"Öffnungszeiten\" zeigt, wann jedes WIC geöffnet ist – auf dem Bildschirm, beim Kopieren für E-Mail und in Excel.\n• RTM Reports: hervorgehobene Zellen sind jetzt im dunklen und hellen Modus gut lesbar.\n• RTM Reports: Tageskorrekturen zeigen jetzt die Änderungen für einen gewählten Tag (Geplant vs. Tatsächlich).\n• RTM Reports: neuer Tab \"Heutige Besetzung\" erstellt die tägliche WIC-Besetzungs-E-Mail mit vorgeschlagenen Hinweisen (Unterbesetzung, Verspätung).",
+    "body": "Neu am 23. November:\n• RTM Reports: neue Spalte \"Öffnungszeiten\" zeigt, wann jedes WIC geöffnet ist – auf dem Bildschirm, beim Kopieren für E-Mail und in Excel.\n• RTM Reports: hervorgehobene Zellen sind jetzt im dunklen und hellen Modus gut lesbar.\n• RTM Reports: Tageskorrekturen zeigen jetzt die Änderungen für einen gewählten Tag (Geplant vs. Tatsächlich).\n• RTM Reports: neuer Tab \"Heutige Besetzung\" erstellt die tägliche WIC-Besetzungs-E-Mail mit vorgeschlagenen Hinweisen (Unterbesetzung, nicht eingecheckt).",
     "menu": "Was ist neu",
     "dismiss": "Verstanden"
   }
