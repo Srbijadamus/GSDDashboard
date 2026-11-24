@@ -47,64 +47,60 @@ export default function WICShifts() {
       const shifts = await shiftsRes.json()
 
       const ABSENT_TYPES = ['SL','AL','UL','OL','PH','LPH','RESIGNED','OFF','OFF_WEEKEND']
-      // Index the card agents by employeeId so the WIC Shifts list can prefer the
-      // ShiftEntry time (the time the coverage status actually uses) over WorkingShift.
-      const cardAgentById = {}
-      cards.forEach(c => (c.assignedAgents ?? []).forEach(a => {
-        if (a.employeeId) cardAgentById[a.employeeId] = a
-      }))
-      const agentsByLoc = {}
+      // The card's agent list comes from /api/wic/cards `assignedAgents` — the backend
+      // already resolved each centre's agents through WicPresenceResolver and
+      // WicLocationMatcher, the same plan source WIC Attendance and the forecast read.
+      // The raw /api/wic shift rows only supply each agent's WicShiftEntry id (the
+      // PATCH /api/wic/{id} edit handle), matched by employee id, so a variant
+      // SupportLocation ("Berlin - Kopenicker") can never drop an agent from its card.
+      const shiftsByEmp = {}
       shifts.forEach(s => {
-        if (!s.supportLocation) return
-        if (!s.isOnSite) return
-        if (!agentsByLoc[s.supportLocation]) agentsByLoc[s.supportLocation] = []
-        const absent = ABSENT_TYPES.includes(s.agentStatus) ||
-          (s.agentStatus === 'WORKING' && (s.task === 'GSD' || s.task === 'Backlog'))
-        const cardAgent = s.employeeId ? cardAgentById[s.employeeId] : null
-        const statusStart = cardAgent?.shiftStart
-        const statusEnd = cardAgent?.shiftEnd
-        const hasStatusTime = statusStart && statusEnd && statusStart !== 'SICK' && statusStart !== 'AL' && statusStart !== 'GSD'
-        agentsByLoc[s.supportLocation].push({
-          id: s.id,
-          employeeId: s.employeeId ?? null,
-          name: s.fullName ?? s.employeeId,
-          role: "primary",
-          time: hasStatusTime ? statusStart + ' - ' + statusEnd : (s.workingShift ?? null),
-          plannedTime: hasStatusTime && s.workingShift && s.workingShift.replace(/\s/g, '') !== (statusStart + '-' + statusEnd)
-            ? s.workingShift : null,
-          al: s.agentStatus === 'AL',
-          agentStatus: absent ? (s.agentStatus || s.task || 'OFF') : null,
-          absent,
-          assignedTo: s.supportLocation
-        })
+        if (!s.isOnSite || !s.employeeId) return
+        if (!shiftsByEmp[s.employeeId]) shiftsByEmp[s.employeeId] = []
+        shiftsByEmp[s.employeeId].push(s)
       })
 
-      const INACTIVE = ['SL','AL','OFF','OFF_WEEKEND','PH']
       const newLocations = cards
         .filter(c => !c.todaySchedule?.isClosed)
         .map(c => {
-          const shiftAgents = agentsByLoc[c.displayName] ?? []
           const cardAgents = (c.assignedAgents ?? []).map(a => {
+            const rows = shiftsByEmp[a.employeeId] ?? []
+            const shift =
+              rows.find(s => s.supportLocation === c.displayName) ??
+              rows.find(s => s.workingShift != null && a.workingShift != null && s.workingShift === a.workingShift) ??
+              (rows.length === 1 ? rows[0] : null)
+            const absent = shift
+              ? ABSENT_TYPES.includes(shift.agentStatus) ||
+                (shift.agentStatus === 'WORKING' && (shift.task === 'GSD' || shift.task === 'Backlog'))
+              : false
             const hasTime = a.shiftStart && a.shiftEnd && a.shiftStart !== 'SICK' && a.shiftStart !== 'AL' && a.shiftStart !== 'GSD'
             const planned = hasTime && a.workingShift && a.workingShift.replace(/\s/g, '') !== (a.shiftStart + '-' + a.shiftEnd)
               ? a.workingShift : null
             return {
-              id: a.employeeId ?? a.name,
+              id: shift?.id ?? a.employeeId,
               employeeId: a.employeeId ?? null,
               name: a.name,
               role: a.isMain ? 'primary' : 'backup',
-              time: hasTime ? a.shiftStart + ' - ' + a.shiftEnd : null,
+              time: hasTime ? a.shiftStart + ' - ' + a.shiftEnd : (shift?.workingShift ?? null),
               plannedTime: planned,
-              al: false, agentStatus: a.shiftStart === 'SICK' ? 'SL' : a.shiftStart === 'AL' ? 'AL' : null, assignedTo: c.displayName
+              al: shift?.agentStatus === 'AL',
+              agentStatus: absent ? (shift?.agentStatus || shift?.task || 'OFF') : null,
+              absent,
+              assignedTo: c.displayName
             }
           })
-          const agents = shiftAgents.length > 0 ? shiftAgents : cardAgents
+          const agents = cardAgents
           const status = c.coverageStatus?.toLowerCase() === 'covered' ? 'covered'
             : c.coverageStatus?.toLowerCase() === 'partial' ? 'partial' : 'uncovered'
+          // Agents rostered for WIC duty here with no on-site check-in row. The centre
+          // IS staffed (they count toward coverage) - only the record is missing - so this
+          // is a badge, never an uncovered status. See WicCoverageEvidence.ROSTER_ONLY.
+          const checkInNotRecordedCount = c.checkInNotRecordedCount ?? 0
           return {
             id: c.locationCode, name: c.displayName, city: c.city, country: c.country,
             required: c.todaySchedule?.rawSchedule ?? '', status, agents, isNpp: c.isNpp ?? false,
-            mainAgents: c.mainAgents ?? [], backupAgents: c.backupAgents ?? []
+            mainAgents: c.mainAgents ?? [], backupAgents: c.backupAgents ?? [],
+            checkInNotRecordedCount, coverageEvidence: c.coverageEvidence ?? null
           }
         })
       setLocations(newLocations)
