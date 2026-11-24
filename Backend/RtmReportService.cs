@@ -141,9 +141,11 @@ public class RtmReportService
             if (l.Agents.Count < l.MinRequired)
                 notes.Add($"Only {l.Agents.Count} person instead of {l.MinRequired} in {l.DisplayName}");
 
-        // Presence: a planned agent with NO check-in at all that day (kiosk ON_SHIFT or a
-        // manual check-in, regardless of location and work mode) is flagged — "not checked
-        // in yet" for today, "not present" for past days. Future days have no presence check.
+        // Presence: a location where NO planned agent has checked in that day (kiosk ON_SHIFT
+        // or a manual check-in, regardless of location and work mode) is flagged ONCE — "nobody
+        // checked in yet" for today, "nobody present" for past days. As soon as one planned
+        // agent of the day has checked in (from anywhere), the location is fine. Future days
+        // have no presence check.
         if (date <= today)
         {
             var kiosk = await GetKioskForDateAsync(date);
@@ -153,11 +155,10 @@ public class RtmReportService
                     .Select(r => r.EmployeeId),
                 StringComparer.OrdinalIgnoreCase);
 
-            var verb = date == today ? "not checked in yet" : "not present";
+            var verb = date == today ? "nobody checked in yet" : "nobody present";
             foreach (var l in ordered)
-                foreach (var a in l.Agents)
-                    if (!presentIds.Contains(a.EmployeeId))
-                        notes.Add($"{l.DisplayName}: {a.Name} {verb}");
+                if (l.Agents.All(a => !presentIds.Contains(a.EmployeeId)))
+                    notes.Add($"{l.DisplayName}: {verb}");
         }
 
         return new RtmOccupancyResponse(

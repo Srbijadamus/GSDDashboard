@@ -1032,7 +1032,7 @@
   },
   "whatsNew": {
     "title": "What's new",
-    "body": "What's new for 24 November:\n• WIC Shifts: every agent planned at a location now appears on its card.\n• RTM Reports: new column \"Opening hours\" shows when each WIC is open, on screen, in Copy for email and in Excel.\n• RTM Reports: highlighted cells are now easy to read in dark and light mode.\n• RTM Reports: daily corrections now show the changes for one selected day (Planned vs Actual).\n• RTM Reports: new tab \"Today's occupancy\" creates the daily WIC occupancy e-mail with suggested notes (understaffing, not checked in).",
+    "body": "What's new for 24 November:\n• WIC Shifts: every agent planned at a location now appears on its card.\n• RTM Reports: new column \"Opening hours\" shows when each WIC is open, on screen, in Copy for email and in Excel.\n• RTM Reports: highlighted cells are now easy to read in dark and light mode.\n• RTM Reports: daily corrections now show the changes for one selected day (Planned vs Actual).\n• RTM Reports: new tab \"Today's occupancy\" creates the daily WIC occupancy e-mail with suggested notes (understaffing, not checked in).\n• RTM Reports: today's occupancy notes only list locations where nobody has checked in; Essenbach needs one person.",
     "menu": "What's new",
     "dismiss": "Got it"
   }
