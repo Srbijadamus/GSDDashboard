@@ -1033,7 +1033,7 @@
   },
   "whatsNew": {
     "title": "What's new",
-    "body": "What's new for 25 November:\n• RTM Reports: daily corrections show names and times in separate columns.",
+    "body": "What's new for 25 November:\n• RTM Reports: daily corrections show names and times in separate columns.\n• RTM Reports: every location is shown with its address in all reports and Excel files.",
     "menu": "What's new",
     "dismiss": "Got it"
   }

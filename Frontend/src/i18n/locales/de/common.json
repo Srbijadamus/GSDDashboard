@@ -1033,7 +1033,7 @@
   },
   "whatsNew": {
     "title": "Was ist neu",
-    "body": "Neu am 25. November:\n• RTM Reports: Tageskorrekturen zeigen Namen und Zeiten in getrennten Spalten.",
+    "body": "Neu am 25. November:\n• RTM Reports: Tageskorrekturen zeigen Namen und Zeiten in getrennten Spalten.\n• RTM Reports: Jeder Standort wird in allen Berichten und Excel-Dateien mit Adresse angezeigt.",
     "menu": "Was ist neu",
     "dismiss": "Verstanden"
   }

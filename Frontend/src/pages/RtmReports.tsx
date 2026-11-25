@@ -28,7 +28,7 @@ interface RtmAttendanceResponse { startDate: string; endDate: string; locations:
 interface RtmSnapshotInfo { reportType: string; periodFrom: string | null; periodTo: string | null; createdAt: string | null; createdBy: string | null }
 interface RtmCorrectionLine { name: string; time: string | null }
 interface RtmCorrectionRow {
-  date: string; locationCode: string; location: string
+  date: string; locationCode: string; location: string; fullAddress: string | null
   before: string; now: string
   beforeLines: RtmCorrectionLine[]; nowLines: RtmCorrectionLine[]
 }
@@ -36,7 +36,7 @@ interface RtmWeeklyResponse { plan: RtmPlanResponse; lastWeeklySent: RtmSnapshot
 interface RtmCorrectionsResponse { noWeeklySent: boolean; lastSent: RtmSnapshotInfo | null; changes: RtmCorrectionRow[] }
 
 interface RtmOccupancyAgent { employeeId: string; name: string; start: string | null; end: string | null }
-interface RtmOccupancyLocation { locationCode: string; displayName: string; city: string; agents: RtmOccupancyAgent[]; minRequired: number }
+interface RtmOccupancyLocation { locationCode: string; displayName: string; city: string; fullAddress: string | null; agents: RtmOccupancyAgent[]; minRequired: number }
 interface RtmOccupancyResponse { date: string; openLocationCount: number; engineerCount: number; locations: RtmOccupancyLocation[]; uncovered: string[]; notes: string[] }
 
 type Tab = "weekly" | "corrections" | "lastWeek" | "occupancy"
@@ -142,10 +142,10 @@ function locationLabel(loc: { locationCode: string; fullAddress?: string | null;
   const city = loc.city?.trim() ? loc.city : loc.displayName
   return street ? `${city} – ${street}` : city
 }
-// Corrections rows carry only City + LocationCode (no FullAddress), so derive the street
-// from the code — "City – Street", no raw LocationCode (mirrors locationLabel above).
+// Corrections rows carry City + LocationCode + FullAddress; prefer FullAddress, else derive
+// the street from the code — "City – Street", no raw LocationCode (mirrors locationLabel above).
 function correctionLocationLabel(c: RtmCorrectionRow): string {
-  const street = streetOf(c.locationCode)
+  const street = c.fullAddress?.trim() ? c.fullAddress.trim() : streetOf(c.locationCode)
   const city = (c.location || "").trim()
   return street ? `${city} – ${street}` : city || c.locationCode
 }
@@ -388,7 +388,7 @@ export default function RtmReports() {
     const summary = `Open locations: ${occ.openLocationCount} | Planned engineers: ${occ.engineerCount}`
     const headers = ["Location", "Assigned Engineer"]
     const rows: EmailCell[][] = occ.locations.flatMap(loc =>
-      loc.agents.map(a => [{ text: loc.displayName }, { text: a.name }])
+      loc.agents.map(a => [{ text: locationLabel(loc) }, { text: a.name }])
     )
     const table = buildReportTable(headers, rows)
     const coverage = occ.uncovered.length === 0 ? "All WICs are covered today." : `Uncovered: ${occ.uncovered.join(", ")}`
@@ -508,7 +508,7 @@ export default function RtmReports() {
                   {weeklyPlan.locations.map(loc => (
                     <tr key={loc.locationCode} className="border-b border-line-subtle">
                       <td className="px-3 py-2 text-ink font-medium whitespace-nowrap sticky left-0 bg-raised">
-                        {loc.city} <span className="text-ink-muted font-mono text-xs">({loc.locationCode})</span>
+                        {locationLabel(loc)}
                       </td>
                       <td className="px-3 py-2 text-ink whitespace-pre-line">
                         {loc.openingHours}
@@ -677,7 +677,7 @@ export default function RtmReports() {
                   {lastWeek.data.locations.map(loc => (
                     <tr key={loc.locationCode} className="border-b border-line-subtle">
                       <td className="px-3 py-2 text-ink font-medium whitespace-nowrap sticky left-0 bg-raised">
-                        {loc.city} <span className="text-ink-muted font-mono text-xs">({loc.locationCode})</span>
+                        {locationLabel(loc)}
                       </td>
                       <td className="px-3 py-2 text-ink whitespace-pre-line">
                         {loc.openingHours}
@@ -768,7 +768,7 @@ export default function RtmReports() {
                     {occupancy.data.locations.flatMap(loc =>
                       loc.agents.map(a => (
                         <tr key={`${loc.locationCode}-${a.employeeId}`} className="border-b border-line-subtle">
-                          <td className="px-3 py-2 text-ink font-medium">{loc.displayName}</td>
+                          <td className="px-3 py-2 text-ink font-medium">{locationLabel(loc)}</td>
                           <td className="px-3 py-2 text-ink">{a.name}</td>
                         </tr>
                       ))

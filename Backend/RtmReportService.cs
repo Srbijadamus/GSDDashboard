@@ -41,7 +41,7 @@ public record RtmCorrectionLine(string Name, string? Time);
 /// base); BeforeLines/NowLines split the same content into name + time so the screen, the
 /// e-mail copy and the Excel export render names and times in separate columns.</summary>
 public record RtmCorrectionRow(
-    string Date, string LocationCode, string Location,
+    string Date, string LocationCode, string Location, string? FullAddress,
     string Before, string Now,
     List<RtmCorrectionLine> BeforeLines, List<RtmCorrectionLine> NowLines);
 
@@ -58,7 +58,7 @@ public record RtmOccupancyAgent(string EmployeeId, string Name, string? Start, s
 /// <summary>One open, staffed WIC location on the occupancy day, with its assigned engineers
 /// and the minimum headcount it needs. Closed and empty (uncovered) locations are not listed.</summary>
 public record RtmOccupancyLocation(
-    string LocationCode, string DisplayName, string City,
+    string LocationCode, string DisplayName, string City, string? FullAddress,
     List<RtmOccupancyAgent> Agents, int MinRequired);
 
 /// <summary>The "Today's occupancy" report — the daily WIC occupancy e-mail content.</summary>
@@ -129,12 +129,12 @@ public class RtmReportService
 
             if (day.Status == "UNCOVERED")
             {
-                uncovered.Add(loc.DisplayName);
+                uncovered.Add(LocationLabel(loc.LocationCode, loc.FullAddress, loc.City, loc.DisplayName));
                 continue;
             }
 
             occ.Add(new RtmOccupancyLocation(
-                loc.LocationCode, loc.DisplayName, loc.City,
+                loc.LocationCode, loc.DisplayName, loc.City, loc.FullAddress,
                 day.Agents.Select(a => new RtmOccupancyAgent(a.EmployeeId, a.Name, a.Start, a.End)).ToList(),
                 minReq));
         }
@@ -149,7 +149,7 @@ public class RtmReportService
         // (a) Understaffing: open but fewer planned than the minimum.
         foreach (var l in ordered)
             if (l.Agents.Count < l.MinRequired)
-                notes.Add($"Only {l.Agents.Count} person instead of {l.MinRequired} in {l.DisplayName}");
+                notes.Add($"Only {l.Agents.Count} person instead of {l.MinRequired} in {LocationLabel(l.LocationCode, l.FullAddress, l.City, l.DisplayName)}");
 
         // Presence: a location where NO planned agent has checked in that day (kiosk ON_SHIFT
         // or a manual check-in, regardless of location and work mode) is flagged ONCE — "nobody
@@ -168,7 +168,7 @@ public class RtmReportService
             var verb = date == today ? "nobody checked in yet" : "nobody present";
             foreach (var l in ordered)
                 if (l.Agents.All(a => !presentIds.Contains(a.EmployeeId)))
-                    notes.Add($"{l.DisplayName}: {verb}");
+                    notes.Add($"{LocationLabel(l.LocationCode, l.FullAddress, l.City, l.DisplayName)}: {verb}");
         }
 
         return new RtmOccupancyResponse(
@@ -464,7 +464,7 @@ public class RtmReportService
             // whether a location changed; only the presentation is split into columns.
             if (string.Equals(PlanCellText(b.Day), PlanCellText(day), StringComparison.Ordinal)) continue;
             changes.Add(new RtmCorrectionRow(
-                dateStr, loc.LocationCode, loc.City,
+                dateStr, loc.LocationCode, loc.City, loc.FullAddress,
                 PlanCellText(b.Day), PlanCellText(day),
                 PlanCellLines(b.Day), PlanCellLines(day)));
         }
@@ -726,7 +726,7 @@ public class RtmReportService
             dateCell.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
 
             var locCell = ws.Cell(r, 2);
-            locCell.Value = c.Location;
+            locCell.Value = LocationLabel(c.LocationCode, c.FullAddress, c.Location, c.Location);
             locCell.Style.Font.Bold = true;
 
             var beforeName = ws.Cell(r, 3);
@@ -803,7 +803,7 @@ public class RtmReportService
             foreach (var a in loc.Agents)
             {
                 var lc = ws.Cell(r, 1);
-                lc.Value = loc.DisplayName;
+                lc.Value = LocationLabel(loc.LocationCode, loc.FullAddress, loc.City, loc.DisplayName);
                 ws.Cell(r, 2).Value = a.Name;
                 if (parity % 2 == 1)
                 {
