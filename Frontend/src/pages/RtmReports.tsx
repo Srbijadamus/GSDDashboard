@@ -26,7 +26,12 @@ interface RtmLocationAttendance {
 interface RtmAttendanceResponse { startDate: string; endDate: string; locations: RtmLocationAttendance[] }
 
 interface RtmSnapshotInfo { reportType: string; periodFrom: string | null; periodTo: string | null; createdAt: string | null; createdBy: string | null }
-interface RtmCorrectionRow { date: string; locationCode: string; location: string; before: string; now: string }
+interface RtmCorrectionLine { name: string; time: string | null }
+interface RtmCorrectionRow {
+  date: string; locationCode: string; location: string
+  before: string; now: string
+  beforeLines: RtmCorrectionLine[]; nowLines: RtmCorrectionLine[]
+}
 interface RtmWeeklyResponse { plan: RtmPlanResponse; lastWeeklySent: RtmSnapshotInfo | null }
 interface RtmCorrectionsResponse { noWeeklySent: boolean; lastSent: RtmSnapshotInfo | null; changes: RtmCorrectionRow[] }
 
@@ -143,6 +148,12 @@ function correctionLocationLabel(c: RtmCorrectionRow): string {
   const street = streetOf(c.locationCode)
   const city = (c.location || "").trim()
   return street ? `${city} – ${street}` : city || c.locationCode
+}
+function correctionNames(lines: RtmCorrectionLine[]): string {
+  return lines.map(l => l.name).join("\n")
+}
+function correctionTimes(lines: RtmCorrectionLine[]): string {
+  return lines.map(l => l.time ?? "").join("\n")
 }
 
 // ── Canonical cell text (mirrors the backend so the email/Excel text matches) ─
@@ -357,12 +368,14 @@ export default function RtmReports() {
   // ── Daily corrections ───────────────────────────────────────────────────────
   const correctionsTable = useMemo(() => {
     if (!corrections.data) return null
-    const headers = ["Date", "Location", "Planned", "Actual"]
+    const headers = ["Date", "Location", "Planned", "Opening hours", "Actual", "Opening hours"]
     const rows: EmailCell[][] = corrections.data.changes.map(c => [
       { text: c.date },
       { text: correctionLocationLabel(c), bold: true },
-      { text: c.before },
-      { text: c.now, bg: EMAIL_NOW_BG },
+      { text: correctionNames(c.beforeLines) },
+      { text: correctionTimes(c.beforeLines) },
+      { text: correctionNames(c.nowLines), bg: EMAIL_NOW_BG },
+      { text: correctionTimes(c.nowLines), bg: EMAIL_NOW_BG },
     ])
     return buildReportTable(headers, rows)
   }, [corrections.data])
@@ -601,7 +614,9 @@ export default function RtmReports() {
                     <th className="text-left px-3 py-2 text-xs uppercase tracking-wide text-ink-soft border-b border-line-subtle">{t("rtmReports.date")}</th>
                     <th className="text-left px-3 py-2 text-xs uppercase tracking-wide text-ink-soft border-b border-line-subtle">{t("rtmReports.location")}</th>
                     <th className="text-left px-3 py-2 text-xs uppercase tracking-wide text-ink-soft border-b border-line-subtle">{t("rtmReports.plannedHeader")}</th>
+                    <th className="text-left px-3 py-2 text-xs uppercase tracking-wide text-ink-soft border-b border-line-subtle">{t("rtmReports.openingHours")}</th>
                     <th className="text-left px-3 py-2 text-xs uppercase tracking-wide text-ink-soft border-b border-line-subtle">{t("rtmReports.actualHeader")}</th>
+                    <th className="text-left px-3 py-2 text-xs uppercase tracking-wide text-ink-soft border-b border-line-subtle">{t("rtmReports.openingHours")}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -609,8 +624,10 @@ export default function RtmReports() {
                     <tr key={i} className="border-b border-line-subtle">
                       <td className="px-3 py-2 font-mono whitespace-nowrap">{c.date}</td>
                       <td className="px-3 py-2">{correctionLocationLabel(c)}</td>
-                      <td className="px-3 py-2 text-ink-muted whitespace-pre-line">{c.before}</td>
-                      <td className="px-3 py-2 text-warn-fg font-semibold whitespace-pre-line bg-warn-bg">{c.now}</td>
+                      <td className="px-3 py-2 text-ink-muted whitespace-pre-line">{correctionNames(c.beforeLines)}</td>
+                      <td className="px-3 py-2 text-ink-muted whitespace-pre-line font-mono text-xs">{correctionTimes(c.beforeLines)}</td>
+                      <td className="px-3 py-2 text-warn-fg font-semibold whitespace-pre-line bg-warn-bg">{correctionNames(c.nowLines)}</td>
+                      <td className="px-3 py-2 text-warn-fg font-semibold whitespace-pre-line bg-warn-bg font-mono text-xs">{correctionTimes(c.nowLines)}</td>
                     </tr>
                   ))}
                 </tbody>

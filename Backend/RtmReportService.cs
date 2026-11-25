@@ -33,7 +33,17 @@ public record RtmLocationAttendance(string LocationCode, string City, string Dis
 
 public record RtmAttendanceResponse(string StartDate, string EndDate, List<RtmLocationAttendance> Locations);
 
-public record RtmCorrectionRow(string Date, string LocationCode, string Location, string Before, string Now);
+/// <summary>One name/time line of a daily-corrections cell. Time is the agent's HH:mm–HH:mm
+/// window, or null for a "Closed"/"Uncovered" line or an agent without a time.</summary>
+public record RtmCorrectionLine(string Name, string? Time);
+
+/// <summary>One changed location. Before/Now are the canonical cell texts (the comparison
+/// base); BeforeLines/NowLines split the same content into name + time so the screen, the
+/// e-mail copy and the Excel export render names and times in separate columns.</summary>
+public record RtmCorrectionRow(
+    string Date, string LocationCode, string Location,
+    string Before, string Now,
+    List<RtmCorrectionLine> BeforeLines, List<RtmCorrectionLine> NowLines);
 
 public record RtmSnapshotInfo(string ReportType, string? PeriodFrom, string? PeriodTo, string? CreatedAt, string? CreatedBy);
 
@@ -436,11 +446,11 @@ public class RtmReportService
             return new RtmCorrectionsResponse(true, null, new List<RtmCorrectionRow>());
 
         var dateStr = date.ToString("yyyy-MM-dd");
-        var beforeText = before.Locations
+        var beforeByLoc = before.Locations
             .Where(l => l.Days.Any(d => d.Date == dateStr))
             .ToDictionary(
                 l => l.LocationCode,
-                l => (l.City, Text: PlanCellText(l.Days.First(d => d.Date == dateStr))),
+                l => (l.City, Day: l.Days.First(d => d.Date == dateStr)),
                 StringComparer.OrdinalIgnoreCase);
 
         var nowPlan = await LoadPlanAsync(date, date);
@@ -449,10 +459,14 @@ public class RtmReportService
         {
             var day = loc.Days.FirstOrDefault(d => d.Date == dateStr);
             if (day == null) continue;
-            if (!beforeText.TryGetValue(loc.LocationCode, out var b)) continue;
-            var nowText = PlanCellText(day);
-            if (string.Equals(b.Text, nowText, StringComparison.Ordinal)) continue;
-            changes.Add(new RtmCorrectionRow(dateStr, loc.LocationCode, loc.City, b.Text, nowText));
+            if (!beforeByLoc.TryGetValue(loc.LocationCode, out var b)) continue;
+            // Comparison logic unchanged: the canonical cell text (names + times) decides
+            // whether a location changed; only the presentation is split into columns.
+            if (string.Equals(PlanCellText(b.Day), PlanCellText(day), StringComparison.Ordinal)) continue;
+            changes.Add(new RtmCorrectionRow(
+                dateStr, loc.LocationCode, loc.City,
+                PlanCellText(b.Day), PlanCellText(day),
+                PlanCellLines(b.Day), PlanCellLines(day)));
         }
 
         changes = changes.OrderBy(c => c.Location, StringComparer.OrdinalIgnoreCase).ToList();
@@ -517,6 +531,20 @@ public class RtmReportService
         if (day.Status == "UNCOVERED") return "Uncovered";
         return string.Join("\n", day.Agents.Select(a =>
             a.Start != null && a.End != null ? $"{a.Name} {a.Start}–{a.End}" : a.Name));
+    }
+
+    /// <summary>Splits a plan day into name/time lines for the daily-corrections columns.
+    /// "Closed"/"Uncovered" become a single name-only line (empty time); a COVERED day yields
+    /// one line per agent with the agent's HH:mm–HH:mm window (empty when there is no time).</summary>
+    private static List<RtmCorrectionLine> PlanCellLines(RtmPlanDay day)
+    {
+        if (day.Status == "CLOSED") return new List<RtmCorrectionLine> { new("Closed", null) };
+        if (day.Status == "UNCOVERED") return new List<RtmCorrectionLine> { new("Uncovered", null) };
+        return day.Agents
+            .Select(a => new RtmCorrectionLine(
+                a.Name,
+                a.Start != null && a.End != null ? $"{a.Start}–{a.End}" : null))
+            .ToList();
     }
 
     public static string AttendanceCellText(RtmAttendanceDay day)
@@ -681,11 +709,11 @@ public class RtmReportService
     {
         using var wb = new XLWorkbook();
         var ws = wb.Worksheets.Add("WIC Daily Corrections");
-        const int lastCol = 4;
+        const int lastCol = 6;
         ApplyTitle(ws, $"WIC Daily Corrections – {date.ToString("ddd dd.MM.yyyy", CultureInfo.InvariantCulture)}", date, date, actor, lastCol);
 
         const int headerRow = 3;
-        var headers = new[] { "Date", "Location", "Planned", "Actual" };
+        var headers = new[] { "Date", "Location", "Planned", "Opening hours", "Actual", "Opening hours" };
         for (var i = 0; i < headers.Length; i++)
             ws.Cell(headerRow, i + 1).Value = headers[i];
         StyleHeaderRow(ws, headerRow, lastCol);
@@ -701,25 +729,35 @@ public class RtmReportService
             locCell.Value = c.Location;
             locCell.Style.Font.Bold = true;
 
-            var beforeCell = ws.Cell(r, 3);
-            beforeCell.Value = c.Before;
-            beforeCell.Style.Alignment.WrapText = true;
-            beforeCell.Style.Alignment.Vertical = XLAlignmentVerticalValues.Top;
+            var beforeName = ws.Cell(r, 3);
+            beforeName.Value = NamesText(c.BeforeLines);
+            StyleCorrectionTextCell(beforeName);
 
-            var nowCell = ws.Cell(r, 4);
-            nowCell.Value = c.Now;
-            nowCell.Style.Alignment.WrapText = true;
-            nowCell.Style.Alignment.Vertical = XLAlignmentVerticalValues.Top;
-            nowCell.Style.Fill.BackgroundColor = CorrectionBg;
+            var beforeTime = ws.Cell(r, 4);
+            beforeTime.Value = TimesText(c.BeforeLines);
+            StyleCorrectionTextCell(beforeTime);
 
-            ws.Row(r).Height = Math.Max(22, Math.Max(VisualLines(c.Before, 34), VisualLines(c.Now, 34)) * 14 + 4);
+            var nowName = ws.Cell(r, 5);
+            nowName.Value = NamesText(c.NowLines);
+            StyleCorrectionTextCell(nowName);
+            nowName.Style.Fill.BackgroundColor = CorrectionBg;
+
+            var nowTime = ws.Cell(r, 6);
+            nowTime.Value = TimesText(c.NowLines);
+            StyleCorrectionTextCell(nowTime);
+            nowTime.Style.Fill.BackgroundColor = CorrectionBg;
+
+            var lines = Math.Max(NamesText(c.BeforeLines).Split('\n').Length, NamesText(c.NowLines).Split('\n').Length);
+            ws.Row(r).Height = Math.Max(22, lines * 14 + 4);
             r++;
         }
 
         ws.Column(1).Width = 12;
         ws.Column(2).Width = 34;
-        ws.Column(3).Width = 34;
-        ws.Column(4).Width = 34;
+        ws.Column(3).Width = 22;
+        ws.Column(4).Width = 14;
+        ws.Column(5).Width = 22;
+        ws.Column(6).Width = 14;
 
         ThinBorders(ws, headerRow, Math.Max(r - 1, headerRow), lastCol);
         ApplyTableSetup(ws, headerRow, lastCol, Math.Max(r - 1, headerRow));
@@ -727,6 +765,18 @@ public class RtmReportService
         using var ms = new MemoryStream();
         wb.SaveAs(ms);
         return ms.ToArray();
+    }
+
+    private static string NamesText(List<RtmCorrectionLine> lines) =>
+        string.Join("\n", lines.Select(l => l.Name));
+
+    private static string TimesText(List<RtmCorrectionLine> lines) =>
+        string.Join("\n", lines.Select(l => l.Time ?? ""));
+
+    private static void StyleCorrectionTextCell(IXLCell cell)
+    {
+        cell.Style.Alignment.WrapText = true;
+        cell.Style.Alignment.Vertical = XLAlignmentVerticalValues.Top;
     }
 
     public async Task<byte[]> ExportOccupancyToExcelAsync(RtmOccupancyResponse occ, DateOnly date, string? actor)
