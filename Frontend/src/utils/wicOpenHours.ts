@@ -70,3 +70,29 @@ export function resolveDayHours(
     end: intervals[intervals.length - 1].closeTime ?? "",
   }
 }
+
+/** "HH:MM" (also "H:MM") → minutes since midnight; null when not a clock time. */
+export function toMinutes(t?: string | null): number | null {
+  if (!t) return null
+  const m = /^\s*(\d{1,2}):(\d{2})\s*$/.exec(t)
+  if (!m) return null
+  return Number(m[1]) * 60 + Number(m[2])
+}
+
+/**
+ * Whether [aStart, aEnd) overlaps [bStart, bEnd). A missing/unparseable time is
+ * "unknown" and returns true (conservative — keep the existing warning).
+ */
+export function timeRangesOverlap(
+  aStart?: string | null,
+  aEnd?: string | null,
+  bStart?: string | null,
+  bEnd?: string | null,
+): boolean {
+  const as = toMinutes(aStart)
+  const ae = toMinutes(aEnd)
+  const bs = toMinutes(bStart)
+  const be = toMinutes(bEnd)
+  if (as == null || ae == null || bs == null || be == null) return true
+  return as < be && bs < ae
+}

@@ -1057,7 +1057,7 @@
   },
   "whatsNew": {
     "title": "Was ist neu",
-    "body": "Neu am 26. November:\n• Neue Seite Kiosk Tools: Kiosk-Agenten und Kiosk-Pakete direkt in Pulse anlegen (DEV/RTM).",
+    "body": "Neu am 26. November:\n• Neue Seite Kiosk Tools: Kiosk-Agenten und Kiosk-Pakete direkt in Pulse anlegen (DEV/RTM).\n• Beim Zuweisen eines Agenten wird bei nicht überlappenden Zeiten nicht mehr vor anderen WIC-Diensten gewarnt und diese nicht mehr entfernt.",
     "menu": "Was ist neu",
     "dismiss": "Verstanden"
   }

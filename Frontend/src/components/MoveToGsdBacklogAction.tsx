@@ -3,11 +3,12 @@ import { useTranslation } from "react-i18next"
 import { useQueryClient } from "@tanstack/react-query"
 import { AlertTriangle } from "lucide-react"
 import { apiFetch } from "../api/client"
+import { timeRangesOverlap } from "../utils/wicOpenHours"
 
 interface WicCard {
   locationCode: string
   displayName: string
-  assignedAgents?: { employeeId: string; coverageMatch?: string; shiftStart?: string }[]
+  assignedAgents?: { employeeId: string; coverageMatch?: string; shiftStart?: string; shiftEnd?: string }[]
 }
 
 interface MoveToGsdBacklogActionProps {
@@ -76,10 +77,15 @@ export function MoveToGsdBacklogAction({ employeeId, agentName, shiftDate, shift
       })
       const sourceCard = cards.find(c => c.assignedAgents?.some(a => a.employeeId === employeeId))
       if (sourceCard) {
+        // TIME-aware: moving to GSD removes this agent's own duty time; the source
+        // location is only left uncovered when no OTHER agent's time overlaps that duty
+        // time (not merely when there is no other agent on the same day).
+        const sourceAgent = sourceCard.assignedAgents?.find(a => a.employeeId === employeeId)
         const otherAgents = (sourceCard.assignedAgents ?? []).filter(
           a => a.employeeId !== employeeId &&
           a.coverageMatch !== "NONE" &&
-          a.shiftStart !== "SICK" && a.shiftStart !== "AL"
+          a.shiftStart !== "SICK" && a.shiftStart !== "AL" &&
+          timeRangesOverlap(a.shiftStart, a.shiftEnd, sourceAgent?.shiftStart, sourceAgent?.shiftEnd)
         )
         if (otherAgents.length === 0) {
           setConfirm({ location: sourceCard.displayName })

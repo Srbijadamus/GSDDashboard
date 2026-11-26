@@ -6,7 +6,7 @@ import { NppBadge } from "../components/NppBadge"
 import { MoveToGsdBacklogAction } from "../components/MoveToGsdBacklogAction"
 import { SearchableSelect } from "../components/SearchableSelect"
 import { apiFetch } from "../api/client"
-import { resolveDayHours, type WicOpenDay } from "../utils/wicOpenHours"
+import { resolveDayHours, timeRangesOverlap, type WicOpenDay } from "../utils/wicOpenHours"
 
 interface Employee {
   employeeId: string
@@ -307,7 +307,10 @@ export function AssignAgentModal({ isOpen, onClose, defaultLocationCode, default
     setOutcome(null)
     setConfirmDays(null)
 
-    // Check if moving leaves source location uncovered
+    // Check if moving leaves source location uncovered — TIME-aware: the source
+    // location is only left uncovered when the new assignment's time actually overlaps
+    // (and therefore replaces) the agent's existing duty there. A non-overlapping slot
+    // (e.g. source 10:00-12:00, new 13:00-15:00) keeps the source duty, so no warning.
     const agentsRes = await fetch(`/api/wic/cards?date=${dateFrom}`)
     if (agentsRes.ok) {
       const cards: any[] = await agentsRes.json()
@@ -315,21 +318,29 @@ export function AssignAgentModal({ isOpen, onClose, defaultLocationCode, default
         c.assignedAgents?.some((a: any) => a.employeeId === employeeId)
       )
       if (sourceCard && sourceCard.locationCode !== locationCode) {
-        const otherAgents = (sourceCard.assignedAgents ?? []).filter(
-          (a: any) => a.employeeId !== employeeId &&
-          a.coverageMatch !== "NONE" &&
-          a.shiftStart !== "SICK" && a.shiftStart !== "AL"
+        const sourceAgent = sourceCard.assignedAgents?.find((a: any) => a.employeeId === employeeId)
+        const newOverlapsSource = timeRangesOverlap(
+          sourceAgent?.shiftStart, sourceAgent?.shiftEnd,
+          shiftStart, shiftEnd,
         )
-        if (otherAgents.length === 0) {
-          const emp = employees.find(e => e.employeeId === employeeId)
-          pendingProceed.current = proceedWithAssignment
-          setUncoveredWarn({
-            agent: emp?.fullName ?? employeeId,
-            location: sourceCard.displayName,
-            date: dateFrom
-          })
-          setSubmitting(false)
-          return
+        if (newOverlapsSource) {
+          const otherAgents = (sourceCard.assignedAgents ?? []).filter(
+            (a: any) => a.employeeId !== employeeId &&
+            a.coverageMatch !== "NONE" &&
+            a.shiftStart !== "SICK" && a.shiftStart !== "AL" &&
+            timeRangesOverlap(a.shiftStart, a.shiftEnd, sourceAgent?.shiftStart, sourceAgent?.shiftEnd)
+          )
+          if (otherAgents.length === 0) {
+            const emp = employees.find(e => e.employeeId === employeeId)
+            pendingProceed.current = proceedWithAssignment
+            setUncoveredWarn({
+              agent: emp?.fullName ?? employeeId,
+              location: sourceCard.displayName,
+              date: dateFrom
+            })
+            setSubmitting(false)
+            return
+          }
         }
       }
     }

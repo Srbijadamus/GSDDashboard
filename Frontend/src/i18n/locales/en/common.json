@@ -1057,7 +1057,7 @@
   },
   "whatsNew": {
     "title": "What's new",
-    "body": "What's new for 26 November:\n• New page Kiosk Tools: create kiosk agents and kiosk packages directly in Pulse (DEV/RTM).",
+    "body": "What's new for 26 November:\n• New page Kiosk Tools: create kiosk agents and kiosk packages directly in Pulse (DEV/RTM).\n• Assigning an agent no longer warns about or removes other WIC duties at non-overlapping times.",
     "menu": "What's new",
     "dismiss": "Got it"
   }
