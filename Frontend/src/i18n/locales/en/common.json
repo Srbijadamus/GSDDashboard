@@ -32,6 +32,7 @@
     "roster": "Roster Generator",
     "export": "HR Export",
     "rtmReports": "RTM Reports",
+    "kioskTools": "Kiosk Tools",
     "myView": "My View",
     "collapseSidebar": "Collapse",
     "expandSidebar": "Expand",
@@ -1031,9 +1032,32 @@
     "loading": "Loading…",
     "error": "Failed to load"
   },
+  "kioskTools": {
+    "title": "Kiosk Tools",
+    "newAgent": "New Agent",
+    "newPackage": "New Kiosk Package",
+    "windowsUsername": "Windows username",
+    "firstName": "First name",
+    "lastName": "Last name",
+    "teamLead": "Team lead",
+    "group": "Group",
+    "employeeId": "Employee ID",
+    "engagement": "Engagement",
+    "infosysEmail": "Infosys email",
+    "eonEmail": "E.ON email",
+    "wicCenters": "WIC centres",
+    "computerName": "Computer name",
+    "selectGroup": "Select group",
+    "noWicCenters": "No WIC centres available.",
+    "create": "Create",
+    "creating": "Creating…",
+    "agentCreated": "Agent created.",
+    "packageNote": "Run install_kiosk.bat as administrator on that computer.",
+    "error": "Something went wrong."
+  },
   "whatsNew": {
     "title": "What's new",
-    "body": "What's new for 25 November:\n• RTM Reports: daily corrections show names and times in separate columns.\n• RTM Reports: every location is shown with its address in all reports and Excel files.",
+    "body": "What's new for 26 November:\n• New page Kiosk Tools: create kiosk agents and kiosk packages directly in Pulse (DEV/RTM).",
     "menu": "What's new",
     "dismiss": "Got it"
   }

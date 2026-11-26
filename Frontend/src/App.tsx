@@ -31,6 +31,7 @@ import BulkRtm from "./pages/BulkRtm"
 import WicAssistant from "./pages/WicAssistant"
 import Export from "./pages/Export"
 import RtmReports from "./pages/RtmReports"
+import KioskTools from "./pages/KioskTools"
 
 export default function App() {
   return (
@@ -67,6 +68,7 @@ export default function App() {
           <Route path="/bulk-rtm"        element={<BulkRtm />} />
           <Route path="/export"          element={<Export />} />
           <Route path="/rtm-reports"     element={<RtmReports />} />
+          <Route path="/kiosk-tools"     element={<KioskTools />} />
         </Route>
       </Routes>
       </AuthProvider>

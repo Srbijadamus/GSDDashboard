@@ -25,4 +25,10 @@
       <_Parameter1>GSDDashboard.Tests</_Parameter1>
     </AssemblyAttribute>
   </ItemGroup>
+  <ItemGroup>
+    <!-- Kiosk package template: kiosk-ng client files + installer + notes, so Pulse
+         can build the same ZIP as ShiftKiosk's build_kiosk_package.ps1 without reading
+         from another repo at runtime. -->
+    <Content Include="KioskPackage\**\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

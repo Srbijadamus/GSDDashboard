@@ -32,6 +32,7 @@
     "roster": "Dienstplan-Generator",
     "export": "HR-Export",
     "rtmReports": "RTM-Berichte",
+    "kioskTools": "Kiosk Tools",
     "myView": "Meine Ansicht",
     "collapseSidebar": "Einklappen",
     "expandSidebar": "Ausklappen",
@@ -1031,9 +1032,32 @@
     "loading": "Lädt…",
     "error": "Laden fehlgeschlagen"
   },
+  "kioskTools": {
+    "title": "Kiosk Tools",
+    "newAgent": "New Agent",
+    "newPackage": "New Kiosk Package",
+    "windowsUsername": "Windows username",
+    "firstName": "First name",
+    "lastName": "Last name",
+    "teamLead": "Team lead",
+    "group": "Group",
+    "employeeId": "Employee ID",
+    "engagement": "Engagement",
+    "infosysEmail": "Infosys email",
+    "eonEmail": "E.ON email",
+    "wicCenters": "WIC centres",
+    "computerName": "Computer name",
+    "selectGroup": "Select group",
+    "noWicCenters": "No WIC centres available.",
+    "create": "Create",
+    "creating": "Creating…",
+    "agentCreated": "Agent created.",
+    "packageNote": "Run install_kiosk.bat as administrator on that computer.",
+    "error": "Something went wrong."
+  },
   "whatsNew": {
     "title": "Was ist neu",
-    "body": "Neu am 25. November:\n• RTM Reports: Tageskorrekturen zeigen Namen und Zeiten in getrennten Spalten.\n• RTM Reports: Jeder Standort wird in allen Berichten und Excel-Dateien mit Adresse angezeigt.",
+    "body": "Neu am 26. November:\n• Neue Seite Kiosk Tools: Kiosk-Agenten und Kiosk-Pakete direkt in Pulse anlegen (DEV/RTM).",
     "menu": "Was ist neu",
     "dismiss": "Verstanden"
   }

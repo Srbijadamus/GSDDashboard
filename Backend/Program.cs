@@ -29,6 +29,7 @@ using GSDDashboard.API.Modules.Assistant;
 using GSDDashboard.API.Modules.Admin;
 using GSDDashboard.API.Modules.HrExport;
 using GSDDashboard.API.Modules.Auth;
+using GSDDashboard.API.Modules.KioskTools;
 using GSDDashboard.API.Middleware;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -104,6 +105,7 @@ builder.Services.AddScoped<HrExportService>();
 builder.Services.AddScoped<AuthService>();
 builder.Services.AddHttpClient<IKioskProxy, KioskProxy>()
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+builder.Services.AddSingleton<KioskPackageService>();
 
 // Background sync: kiosk SICK_LEAVE → Pulse SickLeaves register (every 5 minutes,
 // today only; disabled when Kiosk:SickLeaveSync:Enabled is false).
@@ -766,6 +768,7 @@ app.UseStaticFiles(staticFileOptions);
 
 app.MapAuthEndpoints();
 app.MapKioskEndpoints();
+app.MapKioskToolsEndpoints();
 app.MapDashboardEndpoints();
 app.MapShiftEndpoints();
 app.MapWicEndpoints();

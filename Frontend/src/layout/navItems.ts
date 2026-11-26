@@ -2,7 +2,7 @@ import {
   LayoutDashboard, ClipboardList, Building2, Headphones, Coffee,
   Calendar, MapPin, ShieldCheck, Users, Scale, Heart,
   Bot, ListChecks, FileText, CalendarOff, Download, User, CalendarPlus,
-  Radio, UserPlus, FileBarChart,
+  Radio, UserPlus, FileBarChart, Wrench,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 
@@ -82,6 +82,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { to: '/bo-list',   icon: ListChecks, i18nKey: 'nav.boList' },
       { to: '/bulk-rtm',  icon: FileText,   i18nKey: 'nav.bulkRtm' },
       { to: '/export',    icon: Download,   i18nKey: 'nav.export' },
+      { to: '/kiosk-tools', icon: Wrench,   i18nKey: 'nav.kioskTools', roles: ['DEV', 'RTM'] },
     ],
   },
 ]

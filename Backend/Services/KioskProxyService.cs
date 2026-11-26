@@ -38,6 +38,9 @@ public interface IKioskProxy
     Task<(int Status, string Body)> GetAgentsAsync(CancellationToken ct = default);
     Task<(int Status, string Body)> ManualActionAsync(bool checkin, int agentId,
         string performedBy, CancellationToken ct = default);
+    Task<(int Status, string Body)> GetWicCentersAsync(CancellationToken ct = default);
+    Task<(int Status, string Body)> CreateAgentAsync(object payload, CancellationToken ct = default);
+    Task<(int Status, string Body)> EnrollDeviceAsync(object payload, CancellationToken ct = default);
 }
 
 public sealed class KioskProxy : IKioskProxy
@@ -81,8 +84,51 @@ public sealed class KioskProxy : IKioskProxy
         SendAsync(HttpMethod.Post, checkin ? "/api/manual-checkin" : "/api/manual-logout",
             new { agent_id = agentId, performed_by = performedBy, note = "" }, null, ct);
 
+    // Kiosk Tools (DEV/RTM): these call the two Pulse-service-token admin endpoints
+    // added to the kiosk server (POST /api/admin/create-agent, POST /api/admin/enroll-device)
+    // plus the existing /api/wic-centers list for the agent form's WIC-centre multi-select.
+    public Task<(int Status, string Body)> GetWicCentersAsync(CancellationToken ct = default) =>
+        SendRawAsync(HttpMethod.Get, "/api/wic-centers", null, ct);
+
+    public Task<(int Status, string Body)> CreateAgentAsync(object payload, CancellationToken ct = default) =>
+        SendRawAsync(HttpMethod.Post, "/api/admin/create-agent", payload, ct);
+
+    public Task<(int Status, string Body)> EnrollDeviceAsync(object payload, CancellationToken ct = default) =>
+        SendRawAsync(HttpMethod.Post, "/api/admin/enroll-device", payload, ct);
+
     private async Task<(int Status, string Body)> SendAsync(HttpMethod method, string path,
         object? payload, string? arrayIdentifier, CancellationToken ct)
+    {
+        var (status, body) = await SendRawAsync(method, path, payload, ct);
+        if (status < 200 || status >= 300)
+            return (status, body);
+        try
+        {
+            using var document = JsonDocument.Parse(body);
+            if (arrayIdentifier is not null && (document.RootElement.ValueKind != JsonValueKind.Array ||
+                document.RootElement.EnumerateArray().Any(row =>
+                    row.ValueKind != JsonValueKind.Object ||
+                    !row.TryGetProperty(arrayIdentifier, out _))))
+            {
+                _log.LogError("Kiosk proxy returned an invalid feed or rows without {Identifier}", arrayIdentifier);
+                return (502, "{\"error\":\"Invalid kiosk attendance response\"}");
+            }
+            if (arrayIdentifier is null &&
+                (document.RootElement.ValueKind != JsonValueKind.Object ||
+                 !document.RootElement.TryGetProperty("success", out var success) ||
+                 success.ValueKind != JsonValueKind.True))
+                return (502, "{\"error\":\"Invalid kiosk action response\"}");
+            return (status, body);
+        }
+        catch (JsonException ex)
+        {
+            _log.LogError(ex, "Kiosk proxy returned malformed JSON");
+            return (502, "{\"error\":\"Invalid kiosk attendance response\"}");
+        }
+    }
+
+    private async Task<(int Status, string Body)> SendRawAsync(HttpMethod method, string path,
+        object? payload, CancellationToken ct)
     {
         var url = $"{_baseUrl}{path}";
 
@@ -115,24 +161,9 @@ public sealed class KioskProxy : IKioskProxy
             var body = await resp.Content.ReadAsStringAsync(ct);
             if (!resp.IsSuccessStatusCode)
             {
-                _log.LogWarning("Kiosk attendance proxy: {Status} from {Url}",
-                                (int)resp.StatusCode, url);
+                _log.LogWarning("Kiosk proxy: {Status} from {Url}", (int)resp.StatusCode, url);
                 return ((int)resp.StatusCode, body);
             }
-            using var document = JsonDocument.Parse(body);
-            if (arrayIdentifier is not null && (document.RootElement.ValueKind != JsonValueKind.Array ||
-                document.RootElement.EnumerateArray().Any(row =>
-                    row.ValueKind != JsonValueKind.Object ||
-                    !row.TryGetProperty(arrayIdentifier, out _))))
-            {
-                _log.LogError("Kiosk attendance proxy returned an invalid feed or rows without employee_id");
-                return (502, "{\"error\":\"Invalid kiosk attendance response\"}");
-            }
-            if (arrayIdentifier is null &&
-                (document.RootElement.ValueKind != JsonValueKind.Object ||
-                 !document.RootElement.TryGetProperty("success", out var success) ||
-                 success.ValueKind != JsonValueKind.True))
-                return (502, "{\"error\":\"Invalid kiosk action response\"}");
             return ((int)resp.StatusCode, body);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -141,18 +172,13 @@ public sealed class KioskProxy : IKioskProxy
         }
         catch (OperationCanceledException ex)
         {
-            _log.LogError(ex, "Kiosk attendance proxy timed out");
-            return (504, "{\"error\":\"Kiosk attendance request timed out\"}");
+            _log.LogError(ex, "Kiosk proxy timed out");
+            return (504, "{\"error\":\"Kiosk request timed out\"}");
         }
         catch (HttpRequestException ex)
         {
-            _log.LogError(ex, "Kiosk attendance proxy is unavailable");
-            return (503, "{\"error\":\"Kiosk attendance service unavailable\"}");
-        }
-        catch (JsonException ex)
-        {
-            _log.LogError(ex, "Kiosk attendance proxy returned malformed JSON");
-            return (502, "{\"error\":\"Invalid kiosk attendance response\"}");
+            _log.LogError(ex, "Kiosk proxy is unavailable");
+            return (503, "{\"error\":\"Kiosk service unavailable\"}");
         }
     }
 }
