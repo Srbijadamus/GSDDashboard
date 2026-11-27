@@ -170,6 +170,15 @@ before auth existed.
 - The kiosk integration is unaffected: `WicAttendance.tsx` calls the ShiftKiosk
   FastAPI server (port 8000) directly from the browser — no machine-to-machine
   traffic hits this backend, so no service-token exemption was needed.
+  **Scope warning (added 2026-10-02):** that sentence is correct about *this* backend, and
+  has been misread as "the kiosk is out of scope for authentication work". It is not. The
+  ShiftKiosk server on port 8000 has its own, far weaker authentication — one shared key,
+  client-supplied identity, and several endpoints with no authentication at all. None of
+  the roles on this page apply there. See
+  [KIOSK_AUTH_IDENTITY_ASIS.md](KIOSK_AUTH_IDENTITY_ASIS.md) and
+  [KIOSK_ENDPOINT_ACCESS_MATRIX.md](KIOSK_ENDPOINT_ACCESS_MATRIX.md). Traffic does also
+  flow the other way: kiosk `/api/today-holiday` server-side fetches
+  `localhost:5000/api/publicholidays` (`ShiftKiosk/server/server.py:1325-1329`).
 - TEAM_LEAD/RTM are unrestricted on functional endpoints by design; only
   `/api/admin/*` is DEV-only.
 - `/swagger` is served outside `/api`, so the RBAC middleware cannot see it. It is

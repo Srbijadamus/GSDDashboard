@@ -8,7 +8,8 @@
     "build": "tsc -b && vite build && cp -r ../Backend/wwwroot/. ../Backend/bin/Release/net8.0/wwwroot/",
     "build:deploy": "tsc -b && vite build && cp -r ../Backend/wwwroot/. ../Backend/bin/Release/net8.0/wwwroot/",
     "lint": "eslint .",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test:attendance": "tsc --ignoreConfig src/pages/attendance/checkinStatus.ts src/pages/attendance/checkinStatus.test.ts --outDir .attendance-test-out --module nodenext --moduleResolution nodenext --target es2022 --strict --skipLibCheck --types node && node .attendance-test-out/checkinStatus.test.js"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.100.14",

@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useState, useRef, useEffect } from "react"
+import { createPortal } from "react-dom"
 import { useTranslation } from "react-i18next"
 import { api, apiFetch } from "../api/client"
 import { DownloadButtons } from "../components/DownloadButtons"
@@ -51,13 +52,34 @@ const taskStyle = (task: string | null) => {
 
 const SHIFT_TYPES = ["WORKING","WIC_DUTY","AL","HALF_AL","SL","UL","OL","TRAINING","OFF","OFF_WEEKEND","PH","LPH","CD","CO","RESIGNED"]
 
+// Types that carry shift times. Everything else leaves ShiftStart/ShiftEnd alone.
+const TIMED_TYPES = ["WORKING", "WIC_DUTY"]
+// Same default the Roster generator writes when no time is given (RosterService
+// BuildPlanAsync) and the same default ShiftEntries.ShiftStart carries.
+const DEFAULT_SHIFT_START = "08:00"
+const DEFAULT_SHIFT_END   = "17:00"
+
+// Times to offer when a cell is turned INTO a timed type. A row that is not
+// already WORKING/WIC_DUTY still carries whatever ShiftStart/ShiftEnd the import
+// left on it (a CO row from PATTERN_FILL keeps 07:00-16:00, for example), and
+// reusing those produced a shift the agent does not actually work — and an R1
+// rest violation against the previous evening. The employee's own shift pattern
+// wins instead, then the default.
+const timesForTimedType = (shift: any): [string, string] => {
+  if (TIMED_TYPES.includes(shift.shiftType) && shift.shiftStart && shift.shiftEnd)
+    return [shift.shiftStart, shift.shiftEnd]
+  if (shift.patternStart && shift.patternEnd)
+    return [shift.patternStart, shift.patternEnd]
+  return [DEFAULT_SHIFT_START, DEFAULT_SHIFT_END]
+}
+
 function OverrideConfirmModal({ type, onConfirm, onCancel }: {
   type: string; onConfirm: () => void; onCancel: () => void
 }) {
   return (
     <div style={{ position:"fixed", inset:0, background:"rgba(0,0,0,.7)", zIndex:2000,
       display:"flex", alignItems:"center", justifyContent:"center" }}>
-      <div className="bg-raised" style={{ border:"1px solid rgb(var(--st-holiday-bd))",
+      <div role="dialog" aria-label="Override" aria-modal="true" className="bg-raised" style={{ border:"1px solid rgb(var(--st-holiday-bd))",
         borderRadius:10, padding:24, width:380 }}>
         <h2 className="text-holiday-fg" style={{ fontSize:15, fontWeight:600, marginBottom:12 }}>
           <AlertTriangle size={11} className="inline text-warn-fg align-text-bottom" /> Override Required
@@ -79,6 +101,55 @@ function OverrideConfirmModal({ type, onConfirm, onCancel }: {
       </div>
     </div>
   )
+}
+
+function ShiftTimeModal({ type, start, end, onSave, onCancel }: {
+  type: string; start: string; end: string
+  onSave: (start: string, end: string) => Promise<string | null>
+  onCancel: () => void
+}) {
+  const [editStart, setEditStart] = useState(start)
+  const [editEnd, setEditEnd] = useState(end)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  return createPortal(
+    <div style={{ position:"fixed", inset:0, background:"rgba(0,0,0,.7)", zIndex:2000,
+      display:"flex", alignItems:"center", justifyContent:"center" }}>
+      <form role="dialog" aria-label="Shift time" aria-modal="true" className="bg-raised"
+        style={{ border:"1px solid rgb(var(--border-subtle))", borderRadius:10, padding:24,
+          width:360, maxHeight:"90vh", overflowY:"auto" }}
+        onSubmit={async e => {
+          e.preventDefault()
+          setSaving(true)
+          try { setError(await onSave(editStart, editEnd)) }
+          finally { setSaving(false) }
+        }}
+        onKeyDown={e => { if (e.key === "Escape" && !saving) onCancel() }}>
+        <h2 className="text-ink" style={{ fontSize:15, fontWeight:600, marginBottom:16 }}>
+          SHIFT TIME — {type.replace("_"," ")}
+        </h2>
+        <div style={{ display:"flex", gap:12 }}>
+          <label className="text-ink-muted">Start
+            <input autoFocus required type="time" value={editStart}
+              onChange={e => setEditStart(e.target.value)} className="bg-sunken text-ink"
+              style={{ display:"block", padding:6, borderRadius:4 }} />
+          </label>
+          <label className="text-ink-muted">End
+            <input required type="time" value={editEnd}
+              onChange={e => setEditEnd(e.target.value)} className="bg-sunken text-ink"
+              style={{ display:"block", padding:6, borderRadius:4 }} />
+          </label>
+        </div>
+        {error && <p role="alert" className="text-crit-fg" style={{ marginTop:12 }}>{error}</p>}
+        <div style={{ display:"flex", gap:8, justifyContent:"flex-end", marginTop:16 }}>
+          <button type="button" disabled={saving} onClick={onCancel}
+            className="bg-sunken border border-line-subtle text-ink-muted"
+            style={{ padding:"7px 14px", borderRadius:6 }}>Cancel</button>
+          <button type="submit" disabled={saving} className="bg-info-solid text-white border-0"
+            style={{ padding:"7px 14px", borderRadius:6 }}>{saving ? "Saving..." : "Save"}</button>
+        </div>
+      </form>
+    </div>, document.body)
 }
 
 function LegalViolationModal({ violations, onClose, onConfirmAnyway }: {
@@ -257,13 +328,17 @@ function TaskBadge({ shift, onTaskChange, t }: {
 
 function ShiftCell({ shift, onUpdate, onSwapDone }: {
   shift: any
-  onUpdate: (shift: any, type: string, start?: string, end?: string) => void
+  onUpdate: (shift: any, type: string, start?: string, end?: string) => Promise<string | null>
   onSwapDone?: () => void
 }) {
   const [open, setOpen] = useState(false)
   const [editStart, setEditStart] = useState(shift.shiftStart ?? "")
   const [editEnd,   setEditEnd]   = useState(shift.shiftEnd   ?? "")
   const [overrideType, setOverrideType] = useState<string | null>(null)
+  // A timed type the user picked but has not saved yet: the times are shown for
+  // confirmation first, so R1 is validated against what the user actually wants
+  // rather than against times inherited from the row's previous type.
+  const [pendingType, setPendingType] = useState<string | null>(null)
   const [swapStep, setSwapStep] = useState<"idle"|"loading"|"warn"|"pick">("idle")
   const [wicEntries, setWicEntries] = useState<{supportLocation:string;workingShift:string}[]>([])
   const [swapSearch, setSwapSearch] = useState("")
@@ -280,24 +355,41 @@ function ShiftCell({ shift, onUpdate, onSwapDone }: {
     staleTime: 60000,
   })
 
+  // Turning a cell into WORKING/WIC_DUTY does not save straight away: the times
+  // are offered for confirmation first (prefilled from the employee's shift
+  // pattern). Any other type saves as before.
+  const applyType = (t: string) => {
+    if (TIMED_TYPES.includes(t)) {
+      const [start, end] = timesForTimedType(shift)
+      setEditStart(start); setEditEnd(end)
+      setPendingType(t)
+      setOpen(false)
+      return
+    }
+    onUpdate(shift, t)
+    setPendingType(null)
+    setOpen(false)
+  }
+
   const handleTypeClick = (t: string) => {
     if (OVERRIDE_CONFIRM_TYPES.includes(shift.shiftType)) {
       setOverrideType(t); setOpen(false)
     } else {
-      onUpdate(shift, t, editStart || undefined, editEnd || undefined)
-      setOpen(false)
+      applyType(t)
     }
   }
 
   const handleDelete = () => {
     if (!confirm("Delete this shift entry (set to empty)?")) return
     onUpdate(shift, "EMPTY")
+    setPendingType(null)
     setOpen(false)
   }
 
   const startSwap = async () => {
     if (!shift.id) return
     setSwapStep("loading")
+    setPendingType(null)
     setOpen(false)
     try {
       const res = await apiFetch<{entries:{supportLocation:string;workingShift:string}[]}>(`/api/shifts/${shift.id}/wic-entries`)
@@ -334,7 +426,7 @@ function ShiftCell({ shift, onUpdate, onSwapDone }: {
 
   return (
     <td style={{ padding:"3px 4px", position:"relative", minWidth:90 }}>
-      <div onClick={() => setOpen(!open)} className="font-mono"
+      <div onClick={() => { if (open) setPendingType(null); setOpen(!open) }} className="font-mono"
         style={{ ...c, padding:"3px 6px", borderRadius:4, fontSize:10,
           fontWeight:600, cursor:"pointer",
           userSelect:"none", textAlign:"center"
@@ -362,22 +454,12 @@ function ShiftCell({ shift, onUpdate, onSwapDone }: {
               }}>{t.replace("_"," ")}</div>
             )
           })}
-          {(shift.shiftType === "WORKING" || shift.shiftType === "WIC_DUTY") && (
+          {TIMED_TYPES.includes(shift.shiftType) && (
             <div className="border-t border-line-subtle" style={{ marginTop:6, paddingTop:6 }}>
-              <div className="text-ink-soft" style={{ fontSize:9, marginBottom:4 }}>SHIFT TIME</div>
-              <div style={{ display:"flex", gap:4 }}>
-                <input value={editStart} onChange={e => setEditStart(e.target.value)}
-                  placeholder="08:00" className="bg-raised border border-line-subtle text-ink font-mono"
-                  style={{ width:54, padding:"3px 4px", borderRadius:4, fontSize:10, outline:"none" }} />
-                <span className="text-ink-soft" style={{ fontSize:10, alignSelf:"center" }}>–</span>
-                <input value={editEnd} onChange={e => setEditEnd(e.target.value)}
-                  placeholder="17:00" className="bg-raised border border-line-subtle text-ink font-mono"
-                  style={{ width:54, padding:"3px 4px", borderRadius:4, fontSize:10, outline:"none" }} />
-              </div>
-              <button onClick={() => { onUpdate(shift, shift.shiftType, editStart, editEnd); setOpen(false) }}
+              <button onClick={() => applyType(shift.shiftType)}
                 className="bg-info-solid text-white border-0"
                 style={{ marginTop:4, width:"100%", padding:4, borderRadius:4, fontSize:10, cursor:"pointer" }}>
-                Save Time
+                Edit time
               </button>
             </div>
           )}
@@ -394,6 +476,16 @@ function ShiftCell({ shift, onUpdate, onSwapDone }: {
             </div>
           )}
         </div>
+      )}
+
+      {pendingType && (
+        <ShiftTimeModal type={pendingType} start={editStart} end={editEnd}
+          onCancel={() => setPendingType(null)}
+          onSave={async (start, end) => {
+            const error = await onUpdate(shift, pendingType, start, end)
+            if (!error) setPendingType(null)
+            return error
+          }} />
       )}
 
       {swapStep !== "idle" && (
@@ -458,7 +550,7 @@ function ShiftCell({ shift, onUpdate, onSwapDone }: {
       {overrideType && (
         <OverrideConfirmModal
           type={shift.shiftType}
-          onConfirm={() => { onUpdate(shift, overrideType, editStart || undefined, editEnd || undefined); setOverrideType(null) }}
+          onConfirm={() => { const t = overrideType; setOverrideType(null); applyType(t) }}
           onCancel={() => setOverrideType(null)}
         />
       )}
@@ -557,34 +649,41 @@ export default function Shifts() {
 
   const orderedEmps = order.length > 0 ? order.map(id => byEmployee[id]).filter(Boolean) : empList
 
-  const updateShift = async (shift: any, type: string, start?: string, end?: string) => {
-    if (!shift.id) {
-      try {
-        await doAssignShift(shift.employeeId, shift.shiftDate, type, start, end)
-      } catch (e: any) {
-        setAssignError(e?.message ?? String(e))
-      }
-      return
-    }
+  const updateShift = async (shift: any, type: string, start?: string, end?: string): Promise<string | null> => {
+    setAssignError(null)
     try {
-      const vRes = await fetch(`/api/shifts/validate`, {
+      if (!shift.id) {
+        await doAssignShift(shift.employeeId, shift.shiftDate, type, start, end)
+        return null
+      }
+      const vData = await apiFetch<{ valid: boolean; violations: any[] }>(`/api/shifts/validate`, {
         method:"POST", headers:{"Content-Type":"application/json"},
         body: JSON.stringify({ shiftId: shift.id, shiftType: type, shiftStart: start ?? null, shiftEnd: end ?? null })
       })
-      const vData = await vRes.json()
       if (!vData.valid || vData.violations?.length > 0) {
         setLegalModal({ violations: vData.violations, pendingUpdate: () => doUpdateShift(shift.id, type, start, end) })
-        return
+        return null
       }
-    } catch {}
-    await doUpdateShift(shift.id, type, start, end)
+      return await doUpdateShift(shift.id, type, start, end)
+    } catch (e: unknown) {
+      const error = e instanceof Error ? e.message : String(e)
+      setAssignError(error)
+      return error
+    }
   }
   const doUpdateShift = async (id: number, type: string, start?: string, end?: string) => {
-    await apiFetch(`/api/shifts/${id}`, {
-      method:"PATCH", headers:{"Content-Type":"application/json"},
-      body: JSON.stringify({ shiftType:type, shiftStart:start ?? null, shiftEnd:end ?? null })
-    } as any)
-    qc.invalidateQueries({ queryKey:["shifts-cal"] })
+    try {
+      await apiFetch(`/api/shifts/${id}`, {
+        method:"PATCH", headers:{"Content-Type":"application/json"},
+        body: JSON.stringify({ shiftType:type, shiftStart:start ?? null, shiftEnd:end ?? null })
+      })
+      await qc.invalidateQueries({ queryKey:["shifts-cal"] })
+      return null
+    } catch (e: unknown) {
+      const error = e instanceof Error ? e.message : String(e)
+      setAssignError(error)
+      return error
+    }
   }
   const doAssignShift = async (employeeId: string, shiftDate: string, type: string, start?: string, end?: string) => {
     const res = await fetch("/api/shifts/assign", {
@@ -974,5 +1073,3 @@ export default function Shifts() {
     </div>
   )
 }
-
-

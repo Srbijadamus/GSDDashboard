@@ -2,18 +2,10 @@ import { useState, useEffect } from "react"
 import { useTranslation } from "react-i18next"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Clock } from "lucide-react"
+import { INVALID_KIOSK_AGENTS, isKioskAgentList, parseKioskAgents } from "./attendance/kioskAgents"
 
 const KIOSK_BASE = "https://ssr7tm2l-8000.euw.devtunnels.ms"
 const KIOSK_KEY  = "FbHCS6VuEflvTKCgLUvvf-eEyJKxgnbd3McQzq4l0PM"
-
-interface KioskAgent {
-  id: number
-  full_name: string
-  employee_id: string
-  team_leader: string | null
-  location: string | null
-  active: number
-}
 
 interface ManualCheckinModalProps {
   isOpen: boolean
@@ -43,15 +35,21 @@ export function ManualCheckinModal({ isOpen, onClose }: ManualCheckinModalProps)
     }
   }, [isOpen])
 
-  const { data: agents = [] } = useQuery<KioskAgent[]>({
+  const { data: agentsData, error: agentsError } = useQuery({
     queryKey: ["kiosk-agents"],
     queryFn: () =>
       fetch(`${KIOSK_BASE}/api/agents`, {
         headers: { "X-API-Key": KIOSK_KEY },
-      }).then(r => r.json()),
+      }).then(async r => {
+        if (!r.ok) throw new Error(`Kiosk agent list unavailable (HTTP ${r.status})`)
+        return parseKioskAgents(await r.json())
+      }),
     staleTime: 5 * 60 * 1000,
     enabled: isOpen,
   })
+  const agents = isKioskAgentList(agentsData) ? agentsData : []
+  const agentListError = agentsData !== undefined && !isKioskAgentList(agentsData)
+    ? INVALID_KIOSK_AGENTS : agentsError ? String(agentsError) : null
 
   const inputStyle: React.CSSProperties = {
     width: "100%",
@@ -69,7 +67,7 @@ export function ManualCheckinModal({ isOpen, onClose }: ManualCheckinModalProps)
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (agentId === "") return
+    if (agentId === "" || agentListError) return
     setSubmitting(true)
     setError(null)
     setSuccess(null)
@@ -134,11 +132,11 @@ export function ManualCheckinModal({ isOpen, onClose }: ManualCheckinModalProps)
             {success}
           </div>
         )}
-        {error && (
-          <div className="bg-crit-bg border border-crit-bd text-crit-fg" style={{
+        {(error || agentListError) && (
+          <div role="alert" className="bg-crit-bg border border-crit-bd text-crit-fg" style={{
             borderRadius: 8, padding: "10px 14px", fontSize: 12, marginBottom: 14,
           }}>
-            {error}
+            {error || agentListError}
           </div>
         )}
 
@@ -211,7 +209,7 @@ export function ManualCheckinModal({ isOpen, onClose }: ManualCheckinModalProps)
             </button>
             <button
               type="submit"
-              disabled={submitting || agentId === ""}
+              disabled={submitting || agentId === "" || !!agentListError}
               className="bg-info-solid"
               style={{
                 flex: 2, border: "none", color: "#fff",

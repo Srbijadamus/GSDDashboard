@@ -5,7 +5,6 @@
 $frontendDir = "C:\GSDDashboard\Frontend"
 $backendDir  = "C:\GSDDashboard\Backend"
 $wwwroot     = "C:\GSDDashboard\Backend\wwwroot"
-$distDir     = "C:\GSDDashboard\Frontend\dist"
 $baseUrl     = "http://localhost:5000"
 $tunnelUrl   = "https://8nh5k5g1-5000.euw.devtunnels.ms"
 
@@ -42,22 +41,36 @@ if ($buildExit -ne 0) {
 }
 Write-Host "Frontend build: SUCCESS" -ForegroundColor Green
 
-# ── 2. Verify dist ───────────────────────────────────────────────────────────
+# ── 2. Verify wwwroot (vite's outDir writes the build here directly) ────────
+# vite.config.ts's build.outDir is '../Backend/wwwroot' (emptyOutDir: true),
+# so step 1's `npm run build` already wrote and wiped-then-refilled wwwroot.
+# There is no Frontend\dist to check or copy from -- a previous version of
+# this script checked/copied dist, which no longer exists, and would have
+# left wwwroot deleted (Remove-Item ran, then Copy-Item from a missing dist
+# silently failed) on every run. Do not reintroduce a dist-based step.
 
 Write-Host ""
-Write-Host "--- 2. Verify dist ---" -ForegroundColor Cyan
-if (-not (Test-Path $distDir)) {
-    Write-Host "ERROR: dist not found at $distDir" -ForegroundColor Red; exit 1
+Write-Host "--- 2. Verify wwwroot output ---" -ForegroundColor Cyan
+$indexHtml = Join-Path $wwwroot "index.html"
+if (-not (Test-Path $indexHtml)) {
+    Write-Host "ERROR: index.html not found in $wwwroot" -ForegroundColor Red; exit 1
 }
-$distFiles = Get-ChildItem $distDir -Recurse | Measure-Object
-Write-Host "dist: $($distFiles.Count) files" -ForegroundColor Green
+$wwwFiles = Get-ChildItem $wwwroot -Recurse | Measure-Object
+Write-Host "wwwroot: $($wwwFiles.Count) files" -ForegroundColor Green
 
-$indexHtml = Join-Path $distDir "index.html"
-if (Test-Path $indexHtml) {
-    Write-Host "index.html: present" -ForegroundColor Green
-} else {
-    Write-Host "WARNING: index.html missing from dist" -ForegroundColor Yellow
+# CARTO key sanity check (defense in depth -- vite.config.ts already aborts
+# the build itself if VITE_CARTO_KEY is missing, see 2026-10 watermark incident).
+$bundle = Get-ChildItem (Join-Path $wwwroot "assets\index-*.js") -ErrorAction SilentlyContinue |
+    Sort-Object LastWriteTime -Descending | Select-Object -First 1
+if (-not $bundle) {
+    Write-Host "ERROR: no built JS bundle found in $wwwroot\assets" -ForegroundColor Red; exit 1
 }
+$bundleText = Get-Content $bundle.FullName -Raw
+if ($bundleText -notmatch 'cartocdn\.com/[^"'']*key=[^"''&]+') {
+    Write-Host "ERROR: built bundle '$($bundle.Name)' has no non-empty CARTO key -- stopping before touching the running backend." -ForegroundColor Red
+    exit 1
+}
+Write-Host "CARTO key check: OK ($($bundle.Name))" -ForegroundColor Green
 
 # ── 3. Stop backend ──────────────────────────────────────────────────────────
 
@@ -72,14 +85,9 @@ if ($proc) {
     Write-Host "No running process." -ForegroundColor DarkGreen
 }
 
-# ── 4. Copy dist to wwwroot ──────────────────────────────────────────────────
-
-Write-Host ""
-Write-Host "--- 4. Copy dist to $wwwroot ---" -ForegroundColor Cyan
-if (Test-Path $wwwroot) { Remove-Item -Path $wwwroot -Recurse -Force }
-Copy-Item -Path $distDir -Destination $wwwroot -Recurse
-$wwwCount = (Get-ChildItem $wwwroot -Recurse | Measure-Object).Count
-Write-Host "wwwroot: $wwwCount files" -ForegroundColor Green
+# ── 4. (removed) ─────────────────────────────────────────────────────────────
+# No copy step needed here -- see the note at step 2. wwwroot already holds
+# the verified build from step 1.
 
 # ── 5. Build backend ─────────────────────────────────────────────────────────
 

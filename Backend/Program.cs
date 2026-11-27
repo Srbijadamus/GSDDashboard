@@ -530,15 +530,77 @@ app.UseDefaultFiles();
             CREATE UNIQUE INDEX UQ_ALBalance_EmpYear ON ALBalance (EmployeeId, Year)
     """);
 
+    // Manual-change marker + manual exception days (added 2026-10-01). Additive and
+    // nullable only: no backfill, no existing row is rewritten, every statement is
+    // idempotent -- same ExecuteSqlRaw pattern as the ALBalance index above.
+    //   ShiftEntries.ManualChangeBy/At/Note  - a human deliberately set this row
+    //   WicOpeningHours.ExceptionDate        - this row applies to that ONE date only
+    //   WicOpeningHours.ManualChangeBy/At    - who recorded the exception
+    db.Database.ExecuteSqlRaw("""
+        IF COL_LENGTH('ShiftEntries','ManualChangeBy') IS NULL
+            ALTER TABLE ShiftEntries ADD ManualChangeBy NVARCHAR(100) NULL
+        IF COL_LENGTH('ShiftEntries','ManualChangeAt') IS NULL
+            ALTER TABLE ShiftEntries ADD ManualChangeAt DATETIME2 NULL
+        IF COL_LENGTH('ShiftEntries','ManualChangeNote') IS NULL
+            ALTER TABLE ShiftEntries ADD ManualChangeNote NVARCHAR(500) NULL
+        IF COL_LENGTH('WicOpeningHours','ExceptionDate') IS NULL
+            ALTER TABLE WicOpeningHours ADD ExceptionDate DATE NULL
+        IF COL_LENGTH('WicOpeningHours','ManualChangeBy') IS NULL
+            ALTER TABLE WicOpeningHours ADD ManualChangeBy NVARCHAR(100) NULL
+        IF COL_LENGTH('WicOpeningHours','ManualChangeAt') IS NULL
+            ALTER TABLE WicOpeningHours ADD ManualChangeAt DATETIME2 NULL
+    """);
+
     // Clear IsWicDuty on any non-WIC_DUTY row (safe: sets corrupt 1→0, never removes rows)
     var wicDutyFixed = db.Database.ExecuteSqlRaw("""
         UPDATE ShiftEntries
         SET IsWicDuty = 0
         WHERE IsWicDuty = 1
           AND ShiftType != 'WIC_DUTY'
+          AND ManualChangeBy IS NULL   -- a manual decision is never "corrupt"; never touch it
     """);
     if (wicDutyFixed > 0)
         logger.LogWarning("Startup cleanup: cleared IsWicDuty=1 on {Count} non-WIC_DUTY ShiftEntries", wicDutyFixed);
+
+    // Report-only integrity check (never mutates): ShiftEntries rows whose AgentTask
+    // names a WIC centre while ShiftType is WORKING. That pair is the WIC_DUTY encoding
+    // with a flipped ShiftType — AvailabilityResolver.IsWicDutyAt now reads it correctly
+    // for coverage, so it no longer produces phantom "UNSTAFFED" days, but the row is
+    // still wrong on the Shifts grid and only an RTM may correct ShiftType (roster
+    // truth). Known source: RosterBatch 155/156/170, CreatedByKid=SYSTEM_WICFIX,
+    // 2026-09-30 06:09, overwrite mode.
+    try
+    {
+        var badges = AgentTasks.NonLocationValues;
+        var suspects = db.ShiftEntries
+            .Where(e => e.ShiftType == ShiftTypes.Working
+                     && e.AgentTask != null && e.AgentTask != ""
+                     && e.ManualChangeBy == null   // a manual change is not a data defect
+                     && !badges.Contains(e.AgentTask))
+            .Select(e => new { e.Id, e.EmployeeId, e.ShiftDate, e.AgentTask })
+            .ToList();
+        if (suspects.Count > 0)
+        {
+            var activeLocations = db.WicLocations.Where(l => l.IsActive).ToList();
+            var today = DateOnly.FromDateTime(DateTime.Today);
+            var flipped = suspects
+                .Where(x => activeLocations.Any(l => WicLocationMatcher.MatchesAgentTask(x.AgentTask, l)))
+                .ToList();
+            if (flipped.Count > 0)
+                logger.LogWarning(
+                    "Data integrity: {Total} ShiftEntries rows ({Future} dated today or later) have ShiftType=WORKING " +
+                    "but an AgentTask naming an active WIC centre — WIC duty with a flipped ShiftType. " +
+                    "Counted as coverage by AvailabilityResolver.IsWicDutyAt; ShiftType left untouched. Rows: {Ids}",
+                    flipped.Count, flipped.Count(x => x.ShiftDate >= today),
+                    string.Join(", ", flipped.OrderBy(x => x.ShiftDate).Take(20)
+                        .Select(x => $"#{x.Id} {x.EmployeeId} {x.ShiftDate:yyyy-MM-dd} '{x.AgentTask}'")));
+        }
+    }
+    catch (Exception ex)
+    {
+        // A diagnostic must never be able to stop the app from starting.
+        logger.LogWarning(ex, "Data integrity: flipped-ShiftType WIC check failed to run");
+    }
 
     // NOTE: orphan WicShiftEntries cleanup (NULL SupportLocation) is intentionally NOT here.
     // Run POST /api/admin/cleanup-wic-orphans manually after reviewing the count.

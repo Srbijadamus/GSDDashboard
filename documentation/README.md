@@ -151,6 +151,24 @@ C:\ShiftKiosk\
 
 ---
 
+## Security and Access Control Documentation
+
+| Document | Covers |
+|----------|--------|
+| [auth_rbac.md](auth_rbac.md) | WorkForce Pulse backend (port 5000): KID login, four roles, RbacMiddleware |
+| [KIOSK_AUTH_IDENTITY_ASIS.md](KIOSK_AUTH_IDENTITY_ASIS.md) | ShiftKiosk (port 8000): how requests are authenticated, where the shared key lives, how identity is determined |
+| [KIOSK_ENDPOINT_ACCESS_MATRIX.md](KIOSK_ENDPOINT_ACCESS_MATRIX.md) | Every ShiftKiosk route with the authentication actually enforced, verified in code |
+| [KIOSK_DATA_EXPOSURE_INVENTORY.md](KIOSK_DATA_EXPOSURE_INVENTORY.md) | What personal data each readable endpoint returns |
+| [KIOSK_DEPLOYMENT.md](KIOSK_DEPLOYMENT.md) | Kiosk install, config, update, local storage, operator capabilities |
+| [KIOSK_AUDIT_LOG_SEMANTICS.md](KIOSK_AUDIT_LOG_SEMANTICS.md) | What is logged and whether the actor is server-derived or client-supplied |
+| [KIOSK_GAPS_AND_CONTRADICTIONS.md](KIOSK_GAPS_AND_CONTRADICTIONS.md) | Documentation vs. code differences, and what remains undetermined |
+| [SECURITY_MIGRATION_PROPOSAL.md](SECURITY_MIGRATION_PROPOSAL.md) | Threat model, identity options, phased migration keeping installed kiosks working |
+
+> The kiosk server on port 8000 has **its own** authentication, entirely separate from
+> `auth_rbac.md`. Do not assume the backend's roles apply there.
+
+---
+
 ## Troubleshooting
 
 | Symptom | Check |

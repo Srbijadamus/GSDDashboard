@@ -26,3 +26,9 @@ temp_*.png
 tmp_*.ps1
 write_*.py
 count_lines.py
+
+# npm run test:attendance output (tsc -> node, no test framework installed)
+Frontend/.attendance-test-out/
+
+__pycache__/
+*.pyc
