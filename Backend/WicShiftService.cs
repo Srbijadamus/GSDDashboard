@@ -220,7 +220,7 @@ public class WicShiftService
             l.IsNpp,
             l.Coordinates,
             openingSchedule = BuildSchedule(l.LocationCode, l.LocationCodeLegacy),
-            fullAddress = BuildAddress(l.LocationCode)
+            fullAddress = !string.IsNullOrWhiteSpace(l.FullAddress) ? l.FullAddress : BuildAddress(l.LocationCode)
         }).ToList();
     }
 
