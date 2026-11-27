@@ -1,0 +1,53 @@
+# graphify ignore — keep the code graph free of secrets, data, logs and backups.
+
+# Secrets & configuration
+.env
+.env.*
+appsettings.json
+appsettings.*.json
+server_config.ini
+config.ini
+*.token.json
+*.key
+*.pem
+*.pfx
+*.secret
+
+# Data & exports (not source code)
+*.csv
+*.tsv
+*.xlsx
+*.xls
+*.zip
+*.bak
+*.bak_*
+*.pre_escape_backup
+
+# Logs
+*.log
+logs/
+
+# Build artifacts & dependencies
+node_modules/
+bin/
+obj/
+dist/
+build/
+publish/
+publish_backup_*/
+wwwroot/assets/
+wwwroot/lib/
+__pycache__/
+.venv/
+venv/
+
+# Backups & dumps
+backup/
+backups/
+*_backup/
+*_backup_*/
+manual_fix_backup_*/
+_root_cshtml_dump/
+
+# One-off tool/script directory (not core code)
+Tools/
