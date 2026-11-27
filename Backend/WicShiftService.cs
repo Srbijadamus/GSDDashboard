@@ -1,3 +1,4 @@
+using System.Text.Json;
 using ClosedXML.Excel;
 using GSDDashboard.API.Data;
 using GSDDashboard.API.Data.Models;
@@ -65,6 +66,19 @@ public record CreateAssignmentRequest(
 public record MoveToGsdRequest(string EmployeeId, string Date, string? DateTo = null, bool SkipWeekends = true);
 public record MoveToGsdDayResult(string Date, bool Moved, string? Reason);
 
+// Add/Edit WIC location. LocationCode is generated server-side on create and never
+// changes afterwards (Country~PostalCode~City~FullAddress), mirroring the existing
+// "DE~<PLZ>~<City>~<Street>" format the kiosk's wic_centers.location already uses.
+public record SaveWicLocationRequest(
+    string DisplayName,
+    string? City,
+    string? FullAddress,
+    string? PostalCode,
+    string Country,
+    string? Bundesland,
+    int? MinAgentsRequired
+);
+
 public record WicOpenIntervalDto(string OpenTime, string CloseTime);
 
 public record WicDayStatusDto(
@@ -82,7 +96,10 @@ public class WicShiftService
 {
     private readonly GSDContext _db;
     private readonly AvailabilityResolver _resolver;
-    public WicShiftService(GSDContext db, AvailabilityResolver resolver) { _db = db; _resolver = resolver; }
+    private readonly IKioskProxy _kiosk;
+    private readonly ILogger<WicShiftService> _log;
+    public WicShiftService(GSDContext db, AvailabilityResolver resolver, IKioskProxy kiosk, ILogger<WicShiftService> log)
+    { _db = db; _resolver = resolver; _kiosk = kiosk; _log = log; }
 
     public async Task<List<WicShiftDto>> GetWicShiftsAsync(
         string? from, string? to, string? location, string? employeeId, string? teamLead)
@@ -219,9 +236,132 @@ public class WicShiftService
             l.IsActive,
             l.IsNpp,
             l.Coordinates,
+            l.PostalCode,
+            l.Bundesland,
+            l.MinAgentsRequired,
             openingSchedule = BuildSchedule(l.LocationCode, l.LocationCodeLegacy),
             fullAddress = !string.IsNullOrWhiteSpace(l.FullAddress) ? l.FullAddress : BuildAddress(l.LocationCode)
         }).ToList();
+    }
+
+    // ── WIC location CRUD (DEV/RTM) ─────────────────────────────────────────────
+
+    // LocationCode is generated once on create and never changes afterwards, matching
+    // the existing "DE~<PLZ>~<City>~<Street>" format (the same string the kiosk's
+    // wic_centers.location uses).
+    private static string BuildLocationCode(string country, string? postalCode, string? city, string? street) =>
+        $"{country.Trim()}~{postalCode?.Trim() ?? ""}~{city?.Trim() ?? ""}~{street?.Trim() ?? ""}";
+
+    public async Task<object> CreateLocationAsync(SaveWicLocationRequest req)
+    {
+        var country = req.Country?.Trim().ToUpperInvariant() ?? "";
+        var locationCode = BuildLocationCode(country, req.PostalCode, req.City, req.FullAddress);
+
+        if (await _db.WicLocations.AnyAsync(l => l.LocationCode == locationCode))
+            throw new InvalidOperationException("A location with this address already exists.");
+
+        var loc = new WicLocation
+        {
+            LocationCode = locationCode,
+            DisplayName = req.DisplayName.Trim(),
+            City = req.City?.Trim(),
+            FullAddress = req.FullAddress?.Trim(),
+            PostalCode = req.PostalCode?.Trim(),
+            Country = country,
+            Bundesland = req.Bundesland?.Trim(),
+            MinAgentsRequired = req.MinAgentsRequired,
+            IsActive = true,
+        };
+        _db.WicLocations.Add(loc);
+        await _db.SaveChangesAsync();
+        return new { id = loc.Id, locationCode = loc.LocationCode };
+    }
+
+    public async Task<object?> UpdateLocationAsync(int id, SaveWicLocationRequest req)
+    {
+        var loc = await _db.WicLocations.FindAsync(id);
+        if (loc == null) return null;
+
+        var newAddress = req.FullAddress?.Trim();
+        var addressChanged = !string.Equals(loc.FullAddress, newAddress, StringComparison.Ordinal);
+
+        loc.DisplayName = req.DisplayName.Trim();
+        loc.City = req.City?.Trim();
+        loc.FullAddress = newAddress;
+        loc.PostalCode = req.PostalCode?.Trim();
+        loc.Country = req.Country?.Trim().ToUpperInvariant() ?? "";
+        loc.Bundesland = req.Bundesland?.Trim();
+        loc.MinAgentsRequired = req.MinAgentsRequired;
+        await _db.SaveChangesAsync();
+
+        // Mirror the address into the kiosk (wic_centers.address) only when the location
+        // is already mapped there; best-effort, never fails the edit.
+        if (addressChanged && !string.IsNullOrEmpty(newAddress))
+            await SyncKioskAddressAsync(loc.LocationCode, newAddress!);
+
+        return new { id = loc.Id, locationCode = loc.LocationCode };
+    }
+
+    public async Task<bool> DeactivateLocationAsync(int id)
+    {
+        var loc = await _db.WicLocations.FindAsync(id);
+        if (loc == null) return false;
+        loc.IsActive = false;
+        await _db.SaveChangesAsync();
+        return true;
+    }
+
+    private async Task SyncKioskAddressAsync(string locationCode, string newAddress)
+    {
+        try
+        {
+            if (!_kiosk.IsConfigured) return;
+            var (status, body) = await _kiosk.GetWicCentersAsync();
+            if (status < 200 || status >= 300)
+            {
+                _log.LogWarning("Kiosk wic-centers fetch returned {Status}; address sync skipped", status);
+                return;
+            }
+            var centers = JsonSerializer.Deserialize<List<KioskWicCenter>>(body,
+                new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+            var match = centers?.FirstOrDefault(c =>
+                !string.IsNullOrWhiteSpace(c.Location) &&
+                string.Equals(c.Location.Trim(), locationCode, StringComparison.OrdinalIgnoreCase));
+            if (match == null) return; // not mapped in kiosk
+
+            await _kiosk.UpdateWicCenterAsync(match.Id, new
+            {
+                city = match.City ?? "",
+                location = match.Location ?? "",
+                address = newAddress,
+                monday = match.Monday ?? "",
+                tuesday = match.Tuesday ?? "",
+                wednesday = match.Wednesday ?? "",
+                thursday = match.Thursday ?? "",
+                friday = match.Friday ?? "",
+                saturday = match.Saturday ?? "",
+                sunday = match.Sunday ?? "",
+            });
+            _log.LogInformation("Kiosk wic_centers address synced for {LocationCode} (id={Id})", locationCode, match.Id);
+        }
+        catch (Exception ex)
+        {
+            _log.LogError(ex, "Failed to sync kiosk wic_centers address for {LocationCode}", locationCode);
+        }
+    }
+
+    private sealed class KioskWicCenter
+    {
+        public int Id { get; set; }
+        public string City { get; set; } = "";
+        public string? Location { get; set; }
+        public string? Monday { get; set; }
+        public string? Tuesday { get; set; }
+        public string? Wednesday { get; set; }
+        public string? Thursday { get; set; }
+        public string? Friday { get; set; }
+        public string? Saturday { get; set; }
+        public string? Sunday { get; set; }
     }
 
     public async Task<List<WicOpenDayDto>> GetOpenAsync(string? dateStr, int horizon = 3)
@@ -1283,6 +1423,45 @@ public static class WicEndpointMapper
         grp.MapGet("/locations", async (WicShiftService svc) =>
             Results.Ok(await svc.GetLocationsAsync()));
 
+        // WIC location CRUD — DEV/RTM only (enforced per-endpoint, not by RbacMiddleware,
+        // so the gate holds even while Auth:EnforceAuthorization is off). Add generates the
+        // LocationCode and never changes it afterwards; Deactivate soft-deletes (IsActive=0).
+        grp.MapPost("/locations", async (SaveWicLocationRequest req, WicShiftService svc, HttpContext ctx) =>
+        {
+            var denied = CheckLocationWriteAccess(ctx);
+            if (denied != null) return denied;
+            var country = req.Country?.Trim();
+            if (string.IsNullOrWhiteSpace(req.DisplayName) || string.IsNullOrWhiteSpace(req.FullAddress) ||
+                (country != "DE" && country != "NL"))
+                return Results.BadRequest(new { error = "DisplayName, FullAddress and a Country of DE or NL are required." });
+            try
+            {
+                return Results.Ok(await svc.CreateLocationAsync(req));
+            }
+            catch (InvalidOperationException ex)
+            {
+                return Results.Conflict(new { error = ex.Message });
+            }
+        });
+
+        grp.MapPut("/locations/{id:int}", async (int id, SaveWicLocationRequest req, WicShiftService svc, HttpContext ctx) =>
+        {
+            var denied = CheckLocationWriteAccess(ctx);
+            if (denied != null) return denied;
+            var country = req.Country?.Trim();
+            if (string.IsNullOrWhiteSpace(req.DisplayName) || (country != "DE" && country != "NL"))
+                return Results.BadRequest(new { error = "DisplayName and a Country of DE or NL are required." });
+            var result = await svc.UpdateLocationAsync(id, req);
+            return result == null ? Results.NotFound() : Results.Ok(result);
+        });
+
+        grp.MapDelete("/locations/{id:int}", async (int id, WicShiftService svc, HttpContext ctx) =>
+        {
+            var denied = CheckLocationWriteAccess(ctx);
+            if (denied != null) return denied;
+            return await svc.DeactivateLocationAsync(id) ? Results.Ok(new { success = true }) : Results.NotFound();
+        });
+
         grp.MapGet("/coverage", async (string? date, WicShiftService svc) =>
         {
             var d = date != null && DateOnly.TryParse(date, out var pd) ? pd : DateOnly.FromDateTime(DateTime.Today);
@@ -1388,6 +1567,21 @@ public static class WicEndpointMapper
         var actor = ctx.User.FindFirst(AuthClaims.Kid)?.Value;
         if (role is AppRoles.Dev or AppRoles.Rtm or AppRoles.TeamLead &&
             !string.IsNullOrWhiteSpace(actor) && actor.Length <= 100)
+            return null;
+        return Results.Json(new { error = "Forbidden" }, statusCode: StatusCodes.Status403Forbidden);
+    }
+
+    /// <summary>
+    /// WIC location writes are DEV/RTM only — stricter than RbacMiddleware (which lets
+    /// TEAM_LEAD through). Enforced per-endpoint so it holds even while
+    /// Auth:EnforceAuthorization is off. Anonymous → 401, everyone else → 403.
+    /// </summary>
+    internal static IResult? CheckLocationWriteAccess(HttpContext ctx)
+    {
+        if (ctx.User.Identity?.IsAuthenticated != true)
+            return Results.Json(new { error = "Authentication required" }, statusCode: StatusCodes.Status401Unauthorized);
+        var role = ctx.User.FindFirst(AuthClaims.Role)?.Value;
+        if (role is AppRoles.Dev or AppRoles.Rtm)
             return null;
         return Results.Json(new { error = "Forbidden" }, statusCode: StatusCodes.Status403Forbidden);
     }

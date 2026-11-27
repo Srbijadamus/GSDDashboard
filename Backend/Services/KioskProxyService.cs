@@ -39,6 +39,7 @@ public interface IKioskProxy
     Task<(int Status, string Body)> ManualActionAsync(bool checkin, int agentId,
         string performedBy, CancellationToken ct = default);
     Task<(int Status, string Body)> GetWicCentersAsync(CancellationToken ct = default);
+    Task<(int Status, string Body)> UpdateWicCenterAsync(int wicId, object payload, CancellationToken ct = default);
     Task<(int Status, string Body)> CreateAgentAsync(object payload, CancellationToken ct = default);
     Task<(int Status, string Body)> EnrollDeviceAsync(object payload, CancellationToken ct = default);
 }
@@ -89,6 +90,9 @@ public sealed class KioskProxy : IKioskProxy
     // plus the existing /api/wic-centers list for the agent form's WIC-centre multi-select.
     public Task<(int Status, string Body)> GetWicCentersAsync(CancellationToken ct = default) =>
         SendRawAsync(HttpMethod.Get, "/api/wic-centers", null, ct);
+
+    public Task<(int Status, string Body)> UpdateWicCenterAsync(int wicId, object payload, CancellationToken ct = default) =>
+        SendRawAsync(HttpMethod.Put, $"/api/wic-centers/{wicId}", payload, ct);
 
     public Task<(int Status, string Body)> CreateAgentAsync(object payload, CancellationToken ct = default) =>
         SendRawAsync(HttpMethod.Post, "/api/admin/create-agent", payload, ct);

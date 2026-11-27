@@ -492,6 +492,26 @@
     "removeConfirm": "Remove {{name}} from this location?",
     "cancel": "Cancel"
   },
+  "wicLocations": {
+    "add": "Add location",
+    "edit": "Edit",
+    "deactivate": "Deactivate",
+    "deactivateConfirm": "Deactivate this location? It will be removed from the active list but not deleted.",
+    "cancel": "Cancel",
+    "save": "Save",
+    "saving": "Saving…",
+    "addTitle": "Add location",
+    "editTitle": "Edit location",
+    "displayName": "Display name",
+    "city": "City",
+    "address": "Address",
+    "postalCode": "Postal code",
+    "country": "Country",
+    "bundesland": "Bundesland",
+    "minAgents": "Minimum agents",
+    "locationCode": "Location code",
+    "error": "Something went wrong."
+  },
   "wicShifts": {
     "newShift": {
       "button": "New Shift",
@@ -1057,7 +1077,7 @@
   },
   "whatsNew": {
     "title": "What's new",
-    "body": "What's new for 27 November:\n• Updated location addresses are now shown everywhere.",
+    "body": "What's new for 27 November:\n• WIC Locations: locations can now be added, edited and deactivated directly in Pulse.",
     "menu": "What's new",
     "dismiss": "Got it"
   }

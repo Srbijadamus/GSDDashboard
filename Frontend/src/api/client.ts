@@ -49,6 +49,9 @@ export const api = {
   },
   wic: {
     locations:    () => apiFetch<any[]>("/api/wic/locations"),
+    createLocation: (body: unknown) => apiFetch<any>("/api/wic/locations", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
+    updateLocation: (id: number, body: unknown) => apiFetch<any>(`/api/wic/locations/${id}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
+    deactivateLocation: (id: number) => apiFetch<any>(`/api/wic/locations/${id}`, { method: "DELETE" }),
     shifts:       (params: string) => apiFetch<any[]>(`/api/wic?${params}`),
     coverage:     (date?: string)  => apiFetch<any[]>(`/api/wic/coverage?date=${date ?? today()}`),
     cards:        (date?: string, country?: string) => apiFetch<any[]>(`/api/wic/cards?date=${date ?? today()}${country ? "&country=" + country : ""}`),

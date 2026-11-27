@@ -492,6 +492,26 @@
     "removeConfirm": "{{name}} von diesem Standort entfernen?",
     "cancel": "Abbrechen"
   },
+  "wicLocations": {
+    "add": "Standort hinzufügen",
+    "edit": "Bearbeiten",
+    "deactivate": "Deaktivieren",
+    "deactivateConfirm": "Diesen Standort deaktivieren? Er wird aus der aktiven Liste entfernt, aber nicht gelöscht.",
+    "cancel": "Abbrechen",
+    "save": "Speichern",
+    "saving": "Wird gespeichert…",
+    "addTitle": "Standort hinzufügen",
+    "editTitle": "Standort bearbeiten",
+    "displayName": "Anzeigename",
+    "city": "Stadt",
+    "address": "Adresse",
+    "postalCode": "PLZ",
+    "country": "Land",
+    "bundesland": "Bundesland",
+    "minAgents": "Mindestanzahl Agenten",
+    "locationCode": "Standortcode",
+    "error": "Etwas ist schiefgelaufen."
+  },
   "wicShifts": {
     "newShift": {
       "button": "Neue Schicht",
@@ -1057,7 +1077,7 @@
   },
   "whatsNew": {
     "title": "Was ist neu",
-    "body": "Neu am 27. November:\n• Aktualisierte Standortadressen werden jetzt überall angezeigt.",
+    "body": "Neu am 27. November:\n• WIC-Standorte: Standorte können jetzt direkt in Pulse hinzugefügt, bearbeitet und deaktiviert werden.",
     "menu": "Was ist neu",
     "dismiss": "Verstanden"
   }
