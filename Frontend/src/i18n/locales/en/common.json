@@ -1073,11 +1073,19 @@
     "creating": "Creating…",
     "agentCreated": "Agent created.",
     "packageNote": "Run install_kiosk.bat as administrator on that computer.",
-    "error": "Something went wrong."
+    "error": "Something went wrong.",
+    "editAgent": "Edit Agent",
+    "searchAgentPlaceholder": "Search by name or employee ID",
+    "search": "Search",
+    "searching": "Searching…",
+    "noAgentsFound": "No agents found.",
+    "save": "Save",
+    "saving": "Saving…",
+    "agentUpdated": "Agent updated."
   },
   "whatsNew": {
     "title": "What's new",
-    "body": "What's new for 27 November:\n• WIC Locations: locations can now be added, edited and deactivated directly in Pulse.",
+    "body": "What's new for 27 November:\n• Kiosk Tools: existing agents can now be edited, including their WIC centres.\n• WIC Locations: locations can now be added, edited and deactivated directly in Pulse.",
     "menu": "What's new",
     "dismiss": "Got it"
   }

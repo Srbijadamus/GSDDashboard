@@ -274,6 +274,12 @@ public class WicShiftService
         };
         _db.WicLocations.Add(loc);
         await _db.SaveChangesAsync();
+
+        // If the new location has no matching kiosk centre yet, create one in
+        // wic_centers so Kiosk Tools / WIC cards see it. Best-effort: a kiosk
+        // outage or a missing service token must never fail the location save.
+        await EnsureKioskCenterAsync(loc.LocationCode, loc.City, loc.FullAddress);
+
         return new { id = loc.Id, locationCode = loc.LocationCode };
     }
 
@@ -347,6 +353,44 @@ public class WicShiftService
         catch (Exception ex)
         {
             _log.LogError(ex, "Failed to sync kiosk wic_centers address for {LocationCode}", locationCode);
+        }
+    }
+
+    // When a WIC location is added in Pulse and no kiosk centre shares its
+    // LocationCode, create the wic_centers row so Kiosk Tools / WIC cards see the
+    // new centre. Best-effort only — the Pulse location is already saved and a
+    // kiosk outage or missing service token must never fail the user's save.
+    private async Task EnsureKioskCenterAsync(string locationCode, string? city, string? fullAddress)
+    {
+        try
+        {
+            if (!_kiosk.IsConfigured) return;
+            var (status, body) = await _kiosk.GetWicCentersAsync();
+            if (status < 200 || status >= 300)
+            {
+                _log.LogWarning("Kiosk wic-centers fetch returned {Status}; centre creation skipped", status);
+                return;
+            }
+            var centers = JsonSerializer.Deserialize<List<KioskWicCenter>>(body,
+                new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+            var match = centers?.FirstOrDefault(c =>
+                !string.IsNullOrWhiteSpace(c.Location) &&
+                string.Equals(c.Location.Trim(), locationCode, StringComparison.OrdinalIgnoreCase));
+            if (match != null) return; // already mapped in kiosk
+
+            await _kiosk.CreateWicCenterAsync(new
+            {
+                city = city ?? "",
+                location = locationCode,
+                address = fullAddress ?? "",
+                monday = "", tuesday = "", wednesday = "", thursday = "",
+                friday = "", saturday = "", sunday = "",
+            });
+            _log.LogInformation("Kiosk wic_centers row created for {LocationCode}", locationCode);
+        }
+        catch (Exception ex)
+        {
+            _log.LogError(ex, "Failed to create kiosk wic_centers row for {LocationCode}", locationCode);
         }
     }
 

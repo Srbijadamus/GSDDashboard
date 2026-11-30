@@ -171,5 +171,41 @@ public class KioskProxyAccessTests
             TeamLead = tl;
             return Task.FromResult((StatusCodes.Status200OK, Payload));
         }
+
+        public Task<(int Status, string Body)> GetWicCentersAsync(CancellationToken ct = default)
+        {
+            Calls++;
+            return Task.FromResult((200, "[]"));
+        }
+        public Task<(int Status, string Body)> UpdateWicCenterAsync(int wicId, object payload, CancellationToken ct = default)
+        {
+            Calls++;
+            return Task.FromResult((200, "{\"success\":true}"));
+        }
+        public Task<(int Status, string Body)> CreateWicCenterAsync(object payload, CancellationToken ct = default)
+        {
+            Calls++;
+            return Task.FromResult((200, "{\"success\":true}"));
+        }
+        public Task<(int Status, string Body)> CreateAgentAsync(object payload, CancellationToken ct = default)
+        {
+            Calls++;
+            return Task.FromResult((200, "{\"success\":true}"));
+        }
+        public Task<(int Status, string Body)> SearchAgentsAsync(string query, CancellationToken ct = default)
+        {
+            Calls++;
+            return Task.FromResult((200, "[]"));
+        }
+        public Task<(int Status, string Body)> UpdateAgentAsync(object payload, CancellationToken ct = default)
+        {
+            Calls++;
+            return Task.FromResult((200, "{\"success\":true}"));
+        }
+        public Task<(int Status, string Body)> EnrollDeviceAsync(object payload, CancellationToken ct = default)
+        {
+            Calls++;
+            return Task.FromResult((200, "{\"device_id\":\"d\",\"device_token\":\"t\",\"hostname\":\"H\"}"));
+        }
     }
 }

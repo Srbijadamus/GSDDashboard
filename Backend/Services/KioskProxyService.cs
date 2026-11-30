@@ -40,7 +40,10 @@ public interface IKioskProxy
         string performedBy, CancellationToken ct = default);
     Task<(int Status, string Body)> GetWicCentersAsync(CancellationToken ct = default);
     Task<(int Status, string Body)> UpdateWicCenterAsync(int wicId, object payload, CancellationToken ct = default);
+    Task<(int Status, string Body)> CreateWicCenterAsync(object payload, CancellationToken ct = default);
     Task<(int Status, string Body)> CreateAgentAsync(object payload, CancellationToken ct = default);
+    Task<(int Status, string Body)> SearchAgentsAsync(string query, CancellationToken ct = default);
+    Task<(int Status, string Body)> UpdateAgentAsync(object payload, CancellationToken ct = default);
     Task<(int Status, string Body)> EnrollDeviceAsync(object payload, CancellationToken ct = default);
 }
 
@@ -94,8 +97,17 @@ public sealed class KioskProxy : IKioskProxy
     public Task<(int Status, string Body)> UpdateWicCenterAsync(int wicId, object payload, CancellationToken ct = default) =>
         SendRawAsync(HttpMethod.Put, $"/api/wic-centers/{wicId}", payload, ct);
 
+    public Task<(int Status, string Body)> CreateWicCenterAsync(object payload, CancellationToken ct = default) =>
+        SendRawAsync(HttpMethod.Post, "/api/wic-centers", payload, ct);
+
     public Task<(int Status, string Body)> CreateAgentAsync(object payload, CancellationToken ct = default) =>
         SendRawAsync(HttpMethod.Post, "/api/admin/create-agent", payload, ct);
+
+    public Task<(int Status, string Body)> SearchAgentsAsync(string query, CancellationToken ct = default) =>
+        SendRawAsync(HttpMethod.Get, "/api/admin/agents/search?q=" + Uri.EscapeDataString(query ?? ""), null, ct);
+
+    public Task<(int Status, string Body)> UpdateAgentAsync(object payload, CancellationToken ct = default) =>
+        SendRawAsync(HttpMethod.Post, "/api/admin/update-agent", payload, ct);
 
     public Task<(int Status, string Body)> EnrollDeviceAsync(object payload, CancellationToken ct = default) =>
         SendRawAsync(HttpMethod.Post, "/api/admin/enroll-device", payload, ct);

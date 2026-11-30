@@ -18,6 +18,19 @@ public sealed record KioskCreateAgentRequest(
     string? EonEmail,
     int[]? WicCenters);
 
+public sealed record KioskWicRoleAssignment(int WicCenterId, string? Role);
+
+public sealed record KioskUpdateAgentRequest(
+    string FirstName,
+    string LastName,
+    string TeamLeader,
+    string AgentGroup,
+    string? EmployeeId,
+    string? Engagement,
+    string? InfosysEmail,
+    string? EonEmail,
+    KioskWicRoleAssignment[]? WicCenters);
+
 public sealed record KioskPackageRequest(string Hostname);
 
 public static class KioskToolsEndpointMapper
@@ -69,6 +82,38 @@ public static class KioskToolsEndpointMapper
                 infosys_email = NullIfBlank(req.InfosysEmail),
                 eon_email = NullIfBlank(req.EonEmail),
                 wic_centers = req.WicCenters ?? Array.Empty<int>(),
+            }, ct);
+            return ProxyResult(status, body);
+        }).WithTags("Kiosk Tools");
+
+        app.MapGet("/api/kiosk-tools/agents/search", async (string? q, IKioskProxy proxy, CancellationToken ct) =>
+        {
+            var (status, body) = await proxy.SearchAgentsAsync(q ?? "", ct);
+            return ProxyResult(status, body);
+        }).WithTags("Kiosk Tools");
+
+        app.MapPut("/api/kiosk-tools/agent/{id:int}", async (int id, KioskUpdateAgentRequest req, IKioskProxy proxy, CancellationToken ct) =>
+        {
+            if (string.IsNullOrWhiteSpace(req.FirstName) ||
+                string.IsNullOrWhiteSpace(req.LastName) ||
+                string.IsNullOrWhiteSpace(req.TeamLeader) ||
+                string.IsNullOrWhiteSpace(req.AgentGroup))
+                return Results.BadRequest(new { error = "First name, last name, team lead and group are required" });
+
+            var (status, body) = await proxy.UpdateAgentAsync(new
+            {
+                agent_id = id,
+                first_name = req.FirstName.Trim(),
+                last_name = req.LastName.Trim(),
+                team_leader = req.TeamLeader.Trim(),
+                agent_group = req.AgentGroup.Trim().ToUpperInvariant(),
+                employee_id = NullIfBlank(req.EmployeeId),
+                engagement = NullIfBlank(req.Engagement),
+                infosys_email = NullIfBlank(req.InfosysEmail),
+                eon_email = NullIfBlank(req.EonEmail),
+                wic_centers = (req.WicCenters ?? Array.Empty<KioskWicRoleAssignment>())
+                    .Select(c => new { wic_center_id = c.WicCenterId, role = string.IsNullOrWhiteSpace(c.Role) ? "BACKUP" : c.Role.Trim().ToUpperInvariant() })
+                    .ToArray(),
             }, ct);
             return ProxyResult(status, body);
         }).WithTags("Kiosk Tools");
