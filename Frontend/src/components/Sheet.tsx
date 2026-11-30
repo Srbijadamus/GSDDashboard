@@ -6,9 +6,13 @@ interface SheetProps {
   onClose: () => void
   title: string
   children: React.ReactNode
+  /** Overrides the default panel width (440px). E.g. "max(50vw, 440px)". */
+  width?: React.CSSProperties["width"]
+  /** Overrides the default max width ("92vw"). E.g. "100vw". */
+  maxWidth?: React.CSSProperties["maxWidth"]
 }
 
-export function Sheet({ isOpen, onClose, title, children }: SheetProps) {
+export function Sheet({ isOpen, onClose, title, children, width = 440, maxWidth = "92vw" }: SheetProps) {
   useEffect(() => {
     const handler = (e: KeyboardEvent) => { if (e.key === "Escape") onClose() }
     if (isOpen) document.addEventListener("keydown", handler)
@@ -32,7 +36,7 @@ export function Sheet({ isOpen, onClose, title, children }: SheetProps) {
         className="bg-raised border-l border-line-subtle"
         style={{
           position: "fixed", top: 0, right: 0, bottom: 0,
-          width: 440, maxWidth: "92vw",
+          width, maxWidth,
           zIndex: 50,
           transform: isOpen ? "translateX(0)" : "translateX(100%)",
           transition: "transform 0.25s ease",

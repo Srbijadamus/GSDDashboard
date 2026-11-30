@@ -69,6 +69,12 @@ public class SickLeave
     [MaxLength(500)] public string? Comments { get; set; }
     [MaxLength(50)]  public string? SourceSheet { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    // Audit (2026-11-30): who entered the record and who last changed it. KID from the
+    // session on every manual create/edit; NULL on rows written before this was added or
+    // by automatic writers that have no session (they keep a system marker where set).
+    [MaxLength(100)] public string? CreatedBy  { get; set; }
+    [MaxLength(100)] public string? ModifiedBy { get; set; }
+    public DateTime? ModifiedAt { get; set; }
 }
 
 [Table("Vacations")]
@@ -90,6 +96,10 @@ public class Vacation
     [MaxLength(20)]  public string? SourceSheet { get; set; }
     public bool IsOverhead { get; set; } = false;
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    // Audit (2026-11-30): same contract as SickLeaves.CreatedBy/ModifiedBy/ModifiedAt.
+    [MaxLength(100)] public string? CreatedBy  { get; set; }
+    [MaxLength(100)] public string? ModifiedBy { get; set; }
+    public DateTime? ModifiedAt { get; set; }
 }
 
 [Table("ALBalance")]
@@ -137,6 +147,40 @@ public class SubstitutionHistory
     public DateOnly Date { get; set; }
     [MaxLength(20)] public string? SourceType { get; set; }  // BACKUP | SSP | WIC_DONOR | CALL_IN
     public DateTime AssignedAt { get; set; } = DateTime.UtcNow;
+}
+
+/// <summary>
+/// Change log (audit) for sick leaves and vacations (2026-11-30). One row per
+/// created/updated/deleted event. The SickLeaves/Vacations rows carry only their CURRENT
+/// CreatedBy/ModifiedBy/ModifiedAt; a delete removes the row entirely, so the deleted
+/// event — and the full created/updated history — live here. The "Change log" tab on the
+/// Sick Leave and Vacations pages reads this table, filtered by date and user (DEV/RTM).
+/// </summary>
+[Table("LeaveChangeLog")]
+public class LeaveChangeLog
+{
+    [Key] public int Id { get; set; }
+
+    /// <summary>"SickLeave" or "Vacation".</summary>
+    [Required, MaxLength(20)] public string LeaveType { get; set; } = "";
+
+    /// <summary>The SickLeaves.Id / Vacations.Id this event describes.</summary>
+    public int LeaveId { get; set; }
+
+    [MaxLength(20)]  public string? EmployeeId { get; set; }
+    /// <summary>Employee name snapshot at write time, so a deleted row still shows who.</summary>
+    [MaxLength(200)] public string? EmployeeName { get; set; }
+
+    public DateOnly FirstDay { get; set; }
+    public DateOnly LastDay { get; set; }
+
+    /// <summary>"created" | "updated" | "deleted".</summary>
+    [Required, MaxLength(20)] public string ChangeType { get; set; } = "";
+
+    /// <summary>KID of the session that made the change, or a system marker.</summary>
+    [MaxLength(100)] public string? ChangedBy { get; set; }
+
+    public DateTime ChangedAt { get; set; } = DateTime.UtcNow;
 }
 
 

@@ -1875,6 +1875,8 @@ export default function WicAttendance() {
       <Sheet
         isOpen={kioskDrawerFilter !== null}
         onClose={() => setKioskDrawerFilter(null)}
+        width={kioskDrawerFilter === "checkedIn" ? "max(50vw, 440px)" : undefined}
+        maxWidth={kioskDrawerFilter === "checkedIn" ? "100vw" : undefined}
         title={
           kioskDrawerFilter === "checkedIn" ? t("attendance.kioskDrawer.checkedIn", { n: checkedInCount }) :
           kioskDrawerFilter === "expected"  ? t("attendance.kioskDrawer.expected",  { n: expectedCount })  :
@@ -1903,25 +1905,25 @@ export default function WicAttendance() {
         ) : (
           <div style={{ margin: "0 -20px" }}>
             {kioskDrawerRows.map(row => (
-              <div key={row.key} className="border-b border-line-subtle" style={{ display: "flex", alignItems: "center", gap: 10, height: 44, padding: "0 20px" }}>
+              <div key={row.key} className="border-b border-line-subtle" style={{ display: "flex", alignItems: "center", gap: 10, minHeight: 44, padding: "6px 20px" }}>
                 {/* live dot */}
                 <div style={{ width: 12, flexShrink: 0, display: "flex", justifyContent: "center" }}>
                   {row.status === "ACTIVE" && (
                     <span style={{ width: 7, height: 7, borderRadius: "50%", background: "rgb(var(--signal-live))", display: "inline-block", animation: "pulse-green 1.5s ease-in-out infinite" }} />
                   )}
                 </div>
-                {/* name + location */}
+                {/* name + today's location */}
                 <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
-                    <span className="text-sm font-medium text-ink truncate">{row.name}</span>
+                  <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0, flexWrap: "wrap" }}>
+                    <span className="text-sm font-medium text-ink" style={{ whiteSpace: "normal", wordBreak: "break-word", lineHeight: 1.3 }}>{row.name}</span>
                     <WorkModeBadge mode={row.workMode} />
                     <OnBreakLabel row={row} />
                     {row.isManualChange && <ManualLabel by={row.manualChangeBy} at={row.manualChangeAt} />}
                   </div>
-                  {/* Kiosk location verbatim (what RTM needs to see), employee id after
-                      it as a muted secondary item — never instead of it. */}
+                  {/* Today's location only — never the kiosk's assigned-centres list
+                      ("München | Landshut"). The employee id follows as a muted secondary item. */}
                   <div style={{ display: "flex", alignItems: "baseline", gap: 6, minWidth: 0 }}>
-                    <span className="text-xs text-ink-soft truncate">{row.location || "—"}</span>
+                    <span className="text-xs text-ink-soft" style={{ whiteSpace: "normal", wordBreak: "break-word" }}>{row.todayLocation || "—"}</span>
                     {row.employeeId && (
                       <span className="text-ink-muted font-mono" style={{ fontSize: 9.5, flexShrink: 0 }}>
                         {row.employeeId}

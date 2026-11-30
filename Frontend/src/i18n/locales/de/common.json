@@ -1083,9 +1083,24 @@
     "saving": "Wird gespeichert…",
     "agentUpdated": "Agent aktualisiert."
   },
+  "changeLog": {
+    "title": "Änderungsprotokoll",
+    "time": "Zeit",
+    "who": "Benutzer",
+    "employee": "Mitarbeiter",
+    "period": "Zeitraum",
+    "type": "Typ",
+    "typeCreated": "Erstellt",
+    "typeUpdated": "Geändert",
+    "typeDeleted": "Gelöscht",
+    "filterDate": "Datum",
+    "filterUser": "Benutzer",
+    "allUsers": "Alle Benutzer",
+    "empty": "Keine Änderungen in diesem Zeitraum"
+  },
   "whatsNew": {
     "title": "Was ist neu",
-    "body": "Neu am 27. November:\n• Kiosk Tools: Bestehende Agenten können jetzt bearbeitet werden, einschließlich ihrer WIC-Zentren.\n• WIC-Standorte: Standorte können jetzt direkt in Pulse hinzugefügt, bearbeitet und deaktiviert werden.",
+    "body": "Neu am 30. November:\n• WIC-Anwesenheit: breiteres Anmelde-Panel mit vollständigen Namen und dem heutigen Standort.\n• Krankmeldung und Urlaub: neues Änderungsprotokoll zeigt, wer Einträge wann erfasst oder geändert hat.",
     "menu": "Was ist neu",
     "dismiss": "Verstanden"
   }

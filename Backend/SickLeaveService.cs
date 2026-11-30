@@ -78,9 +78,19 @@ public class SickLeaveService
     private readonly ShiftSyncService _shiftSync;
     private readonly ILogger<SickLeaveService> _logger;
     private readonly SickLeavePeriodService _periods;
+    private readonly LeaveChangeLogService _changeLog;
     public SickLeaveService(GSDContext db, ShiftSyncService shiftSync, ILogger<SickLeaveService> logger,
-        SickLeavePeriodService? periods = null)
-    { _db = db; _shiftSync = shiftSync; _logger = logger; _periods = periods ?? new SickLeavePeriodService(db); }
+        SickLeavePeriodService? periods = null, LeaveChangeLogService? changeLog = null)
+    {
+        _db = db; _shiftSync = shiftSync; _logger = logger;
+        _periods = periods ?? new SickLeavePeriodService(db);
+        _changeLog = changeLog ?? new LeaveChangeLogService(db);
+    }
+
+    private static string? FullNameOf(SickLeaveModel s) =>
+        string.IsNullOrWhiteSpace($"{s.FirstName} {s.LastName}".Trim())
+            ? null
+            : $"{s.FirstName} {s.LastName}".Trim();
 
     // "SL" is the legacy spelling of the same thing as "Self" (older synced rows carry it);
     // "Child" is a child's sickness. All three are sick leave. The active queries used to
@@ -481,6 +491,9 @@ public class SickLeaveService
             ChildName    = req.ChildName,
             Comments     = req.Notes,
             SourceSheet  = sourceSheet,
+            CreatedBy    = actor,
+            ModifiedBy   = actor,
+            ModifiedAt   = DateTime.UtcNow,
         };
         CreateSickLeaveResult? strategyError = null;
         var strategy = _db.Database.CreateExecutionStrategy();
@@ -489,7 +502,10 @@ public class SickLeaveService
             try {
                 _db.SickLeaves.Add(entry);
                 await _db.SaveChangesAsync();
+                _changeLog.Append("SickLeave", entry.Id, entry.EmployeeId, FullNameOf(entry),
+                    entry.FirstDay, entry.LastDay, "created", actor);
                 await _shiftSync.SyncSickLeaveAsync(entry.EmployeeId ?? "", entry.FirstDay, entry.LastDay, entry.Id, actor);
+                await _db.SaveChangesAsync();
                 await tx.CommitAsync();
             } catch (Exception ex) {
                 await tx.RollbackAsync();
@@ -541,14 +557,19 @@ public class SickLeaveService
         entry.DurationDays = await ComputeDurationDaysAsync(entry.EmployeeId, entry.FirstDay, entry.LastDay);
         if (req.Type      != null) entry.LeaveType = req.Type;
         if (req.Notes     != null) entry.Comments  = req.Notes;
+        entry.ModifiedBy = actor;
+        entry.ModifiedAt = DateTime.UtcNow;
         PatchSickLeaveResult? strategyError = null;
         var strategy = _db.Database.CreateExecutionStrategy();
         await strategy.ExecuteAsync(async () => {
             await using var tx = await _db.Database.BeginTransactionAsync();
             try {
                 await _db.SaveChangesAsync();
+                _changeLog.Append("SickLeave", entry.Id, entry.EmployeeId, FullNameOf(entry),
+                    entry.FirstDay, entry.LastDay, "updated", actor);
                 await _shiftSync.RevertSickLeaveAsync(entry.EmployeeId ?? "", oldFrom, oldTo, entry.Id, actor);
                 await _shiftSync.SyncSickLeaveAsync(entry.EmployeeId ?? "", entry.FirstDay, entry.LastDay, entry.Id, actor);
+                await _db.SaveChangesAsync();
                 await tx.CommitAsync();
             } catch (Exception ex) {
                 await tx.RollbackAsync();
@@ -579,6 +600,8 @@ public class SickLeaveService
         await strategy.ExecuteAsync(async () => {
             await using var tx = await _db.Database.BeginTransactionAsync();
             try {
+                _changeLog.Append("SickLeave", entry.Id, entry.EmployeeId, FullNameOf(entry),
+                    entry.FirstDay, entry.LastDay, "deleted", actor);
                 _db.SickLeaves.Remove(entry);
                 await _db.SaveChangesAsync();
                 if (entry.EmployeeId != null)
@@ -604,9 +627,16 @@ public class SickLeaveService
         {
             sl.LastDay = today;
             sl.DurationDays = await ComputeDurationDaysAsync(sl.EmployeeId, sl.FirstDay, today);
+            sl.ModifiedBy = actor;
+            sl.ModifiedAt = DateTime.UtcNow;
         }
         if (active.Count > 0)
+        {
+            foreach (var sl in active)
+                _changeLog.Append("SickLeave", sl.Id, sl.EmployeeId, FullNameOf(sl),
+                    sl.FirstDay, today, "updated", actor);
             await _db.SaveChangesAsync();
+        }
         foreach (var (id, firstDay, oldLastDay) in snapshot)
         {
             await _shiftSync.RevertSickLeaveAsync(employeeId, firstDay, oldLastDay, id, actor);
@@ -676,6 +706,29 @@ public static class SickLeaveEndpointMapper
 
         static string ResolveActor(HttpContext ctx) =>
             ctx.User.FindFirst(AuthClaims.Kid)?.Value is { Length: > 0 and <= 100 } kid ? kid : "UI-MANUAL";
+
+        // Change log (audit) — DEV/RTM only, like the resync endpoint below.
+        grp.MapGet("/changelog", async (string? from, string? to, string? user, LeaveChangeLogService log, HttpContext ctx) =>
+        {
+            if (ctx.User.Identity?.IsAuthenticated != true)
+                return Results.Json(new { error = "Authentication required" }, statusCode: 401);
+            var role = ctx.User.FindFirst(AuthClaims.Role)?.Value;
+            if (role is not (AppRoles.Dev or AppRoles.Rtm))
+                return Results.Json(new { error = "Forbidden" }, statusCode: 403);
+            var f = from != null && DateOnly.TryParse(from, out var fd) ? fd : (DateOnly?)null;
+            var t = to   != null && DateOnly.TryParse(to,   out var td) ? td : (DateOnly?)null;
+            return Results.Ok(await log.GetAsync("SickLeave", f, t, user));
+        });
+
+        grp.MapGet("/changelog/users", async (LeaveChangeLogService log, HttpContext ctx) =>
+        {
+            if (ctx.User.Identity?.IsAuthenticated != true)
+                return Results.Json(new { error = "Authentication required" }, statusCode: 401);
+            var role = ctx.User.FindFirst(AuthClaims.Role)?.Value;
+            if (role is not (AppRoles.Dev or AppRoles.Rtm))
+                return Results.Json(new { error = "Forbidden" }, statusCode: 403);
+            return Results.Ok(await log.GetUsersAsync("SickLeave"));
+        });
 
         grp.MapGet("/working-days", async (string employeeId, string from, string to, SickLeaveService svc) =>
         {

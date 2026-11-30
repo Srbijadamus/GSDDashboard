@@ -70,6 +70,7 @@ builder.Services.AddScoped<BreakService>();
 builder.Services.AddScoped<SickLeaveService>();
 builder.Services.AddScoped<VacationService>();
 builder.Services.AddScoped<ShiftSyncService>();
+builder.Services.AddScoped<LeaveChangeLogService>();
 // One shared sickness-period rule for the modal, the active list, the absence feed and the Briefing.
 builder.Services.AddScoped<SickLeavePeriodService>();
 builder.Services.AddScoped<AvailabilityResolver>();
@@ -637,6 +638,44 @@ app.UseDefaultFiles();
         )
     """);
     db.Database.ExecuteSqlRaw("IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name='IX_RtmReportSnapshots_CreatedAt') CREATE INDEX IX_RtmReportSnapshots_CreatedAt ON RtmReportSnapshots (CreatedAt)");
+
+    // LEAVE CHANGE LOG (added 2026-11-30): audit columns on SickLeaves/Vacations plus a
+    // NEW change-log table for created/updated/deleted events. Additive and idempotent —
+    // the audit columns are nullable-only (existing rows keep NULL; the KID fills them on
+    // the next manual create/edit), and the table is created only if absent.
+    db.Database.ExecuteSqlRaw("""
+        IF COL_LENGTH('SickLeaves','CreatedBy') IS NULL
+            ALTER TABLE SickLeaves ADD CreatedBy NVARCHAR(100) NULL
+        IF COL_LENGTH('SickLeaves','ModifiedBy') IS NULL
+            ALTER TABLE SickLeaves ADD ModifiedBy NVARCHAR(100) NULL
+        IF COL_LENGTH('SickLeaves','ModifiedAt') IS NULL
+            ALTER TABLE SickLeaves ADD ModifiedAt DATETIME2 NULL
+        IF COL_LENGTH('Vacations','CreatedBy') IS NULL
+            ALTER TABLE Vacations ADD CreatedBy NVARCHAR(100) NULL
+        IF COL_LENGTH('Vacations','ModifiedBy') IS NULL
+            ALTER TABLE Vacations ADD ModifiedBy NVARCHAR(100) NULL
+        IF COL_LENGTH('Vacations','ModifiedAt') IS NULL
+            ALTER TABLE Vacations ADD ModifiedAt DATETIME2 NULL
+    """);
+    db.Database.ExecuteSqlRaw("""
+        IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'LeaveChangeLog')
+        CREATE TABLE LeaveChangeLog (
+            Id           INT            IDENTITY(1,1) PRIMARY KEY,
+            LeaveType    NVARCHAR(20)   NOT NULL,
+            LeaveId      INT            NOT NULL,
+            EmployeeId   NVARCHAR(20)   NULL,
+            EmployeeName NVARCHAR(200)  NULL,
+            FirstDay     DATE           NOT NULL,
+            LastDay      DATE           NOT NULL,
+            ChangeType   NVARCHAR(20)   NOT NULL,
+            ChangedBy    NVARCHAR(100)  NULL,
+            ChangedAt    DATETIME2      NOT NULL DEFAULT SYSUTCDATETIME()
+        )
+    """);
+    db.Database.ExecuteSqlRaw("IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name='IX_LeaveChangeLog_ChangedAt') CREATE INDEX IX_LeaveChangeLog_ChangedAt ON LeaveChangeLog (ChangedAt)");
+    db.Database.ExecuteSqlRaw("IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name='IX_LeaveChangeLog_TypeChanged') CREATE INDEX IX_LeaveChangeLog_TypeChanged ON LeaveChangeLog (LeaveType, ChangedAt)");
+    db.Database.ExecuteSqlRaw("IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name='IX_LeaveChangeLog_Emp') CREATE INDEX IX_LeaveChangeLog_Emp ON LeaveChangeLog (EmployeeId)");
+
 
     // ROLLOUT (added 2026-10-08): the manual "Rollout" page. Two NEW tables only --
     // additive and idempotent, no existing table or column is altered and no existing row

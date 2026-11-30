@@ -418,6 +418,15 @@ export interface CheckinDisplayRow {
    * field as data is what produced the wrong per-centre presence numbers.
    */
   location: string | null
+  /**
+   * TODAY's WIC location for the Checked-in drawer: the single centre the agent is at
+   * today — the WIC they are rostered to today (which is also where a kiosk/manual
+   * check-in lands). Unlike {@link location} (the kiosk's ASSIGNED-centres free text,
+   * e.g. "München | Landshut"), this is one centre and never that list. Null when
+   * unknown — an off-roster check-in has no planned centre and keeps the "Assign to
+   * centre" action instead.
+   */
+  todayLocation: string | null
   /** The agent's own work-mode choice; drives the badge next to the name. */
   workMode: WorkMode | null
   /** Neutral "Manual" label (who/when in the tooltip). Never a warning. */
@@ -443,6 +452,7 @@ export function displayRowForAgent(
     name: agent.name,
     employeeId: agent.employeeId,
     location: record?.location ?? null,
+    todayLocation: agent.onRoster && agent.displayName ? agent.displayName : null,
     workMode: workModeOf(record),
     isManualChange: !!agent.isManualChange,
     manualChangeBy: agent.manualChangeBy ?? null,
@@ -462,6 +472,7 @@ export function displayRowForKioskRecord(record: CheckinKioskRecord): CheckinDis
     name: record.full_name,
     employeeId: record.employee_id,
     location: record.location ?? null,
+    todayLocation: null,
     workMode: workModeOf(record),
     isManualChange: false,
     manualChangeBy: null,

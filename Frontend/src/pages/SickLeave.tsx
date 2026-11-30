@@ -4,6 +4,8 @@ import { useTranslation } from "react-i18next"
 import { AlertTriangle } from "lucide-react"
 import { api } from "../api/client"
 import { DownloadButtons } from "../components/DownloadButtons"
+import { LeaveChangeLog } from "../components/LeaveChangeLog"
+import { useAuth } from "../auth/AuthContext"
 import { maxFutureDateStr } from "../constants"
 
 function resolveName(s: any): string {
@@ -754,6 +756,7 @@ function GroupedSickTable({ data, commentCache, setCommentCache, onEnd, onEdit, 
 
 export default function SickLeave() {
   const { t } = useTranslation()
+  const { session } = useAuth()
   const queryClient = useQueryClient()
   const [teamLead, setTeamLead] = useState("")
   const [nameSearch, setNameSearch] = useState("")
@@ -761,10 +764,11 @@ export default function SickLeave() {
   const [activeOnly, setActiveOnly] = useState(false)
   const [modal, setModal] = useState<null | { title: string; entries: any[] }>(null)
   const [showAdd, setShowAdd] = useState(false)
-  const [view, setView] = useState<"today" | "7d" | "14d">("today")
+  const [view, setView] = useState<"today" | "7d" | "14d" | "changelog">("today")
   const [commentCache, setCommentCache] = useState<Record<number, string>>({})
   const [editModal, setEditModal] = useState<{ id: number; entry: any } | null>(null)
   const [deleteModal, setDeleteModal] = useState<{ id: number; entry: any } | null>(null)
+  const canSeeChangeLog = session?.role === "DEV" || session?.role === "RTM"
 
   const params = (activeOnly ? "activeOnly=true" : "from=2026-01-01&to=2026-12-31") + (teamLead ? "&teamLead=" + teamLead : "") + (type ? "&type=" + type : "")
   const { data, isLoading } = useQuery({ queryKey: ["sl", params], queryFn: () => api.sickLeave.get(params) })
@@ -824,7 +828,12 @@ export default function SickLeave() {
       )}
 
       <div style={{ display: "flex", gap: 4, padding: 4, alignSelf: "flex-start", borderRadius: 8 }} className="bg-raised border border-line-subtle">
-        {[{ key: "today", label: "Heute" }, { key: "7d", label: "Naechste 7 Tage" }, { key: "14d", label: "Naechste 14 Tage" }].map(tab => (
+        {[
+          { key: "today", label: "Heute" },
+          { key: "7d", label: "Naechste 7 Tage" },
+          { key: "14d", label: "Naechste 14 Tage" },
+          ...(canSeeChangeLog ? [{ key: "changelog", label: t("changeLog.title") }] : []),
+        ].map(tab => (
           <button key={tab.key} onClick={() => setView(tab.key as any)}
             style={{ border: "none", borderRadius: 6, padding: "6px 16px", fontSize: 12, fontWeight: 500, cursor: "pointer" }}
             className={view === tab.key ? "bg-info-solid text-white" : "bg-transparent text-ink-muted"}>
@@ -863,6 +872,7 @@ export default function SickLeave() {
       )}
       {view === "7d" && <DayGrid days={7} />}
       {view === "14d" && <DayGrid days={14} />}
+      {view === "changelog" && canSeeChangeLog && <LeaveChangeLog endpoint="sickleave" />}
     </div>
   )
 }

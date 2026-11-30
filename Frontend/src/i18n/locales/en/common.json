@@ -1083,9 +1083,24 @@
     "saving": "Saving…",
     "agentUpdated": "Agent updated."
   },
+  "changeLog": {
+    "title": "Change log",
+    "time": "Time",
+    "who": "User",
+    "employee": "Employee",
+    "period": "Period",
+    "type": "Type",
+    "typeCreated": "Created",
+    "typeUpdated": "Updated",
+    "typeDeleted": "Deleted",
+    "filterDate": "Date",
+    "filterUser": "User",
+    "allUsers": "All users",
+    "empty": "No changes for this period"
+  },
   "whatsNew": {
     "title": "What's new",
-    "body": "What's new for 27 November:\n• Kiosk Tools: existing agents can now be edited, including their WIC centres.\n• WIC Locations: locations can now be added, edited and deactivated directly in Pulse.",
+    "body": "What's new for 30 November:\n• WIC Attendance: wider check-in panel with full names and today's location.\n• Sick Leave and Vacations: new Change log shows who entered or changed records and when.",
     "menu": "What's new",
     "dismiss": "Got it"
   }

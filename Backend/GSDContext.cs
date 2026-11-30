@@ -326,6 +326,7 @@ public class GSDContext : DbContext
     public DbSet<WicRolloutDay>       WicRolloutDays       { get; set; }
     public DbSet<WicRolloutWorker>    WicRolloutWorkers    { get; set; }
     public DbSet<RtmReportSnapshot>   RtmReportSnapshots   { get; set; }
+    public DbSet<LeaveChangeLog>      LeaveChangeLogs      { get; set; }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -443,6 +444,11 @@ public class GSDContext : DbContext
         });
         modelBuilder.Entity<RtmReportSnapshot>(e => {
             e.HasIndex(x => x.CreatedAt).HasDatabaseName("IX_RtmReportSnapshots_CreatedAt");
+        });
+        modelBuilder.Entity<LeaveChangeLog>(e => {
+            e.HasIndex(x => x.ChangedAt).HasDatabaseName("IX_LeaveChangeLog_ChangedAt");
+            e.HasIndex(x => new { x.LeaveType, x.ChangedAt }).HasDatabaseName("IX_LeaveChangeLog_TypeChanged");
+            e.HasIndex(x => x.EmployeeId).HasDatabaseName("IX_LeaveChangeLog_Emp");
         });
         base.OnModelCreating(modelBuilder);
     }

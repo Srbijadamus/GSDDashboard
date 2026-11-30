@@ -3,6 +3,8 @@ import { useState, useMemo } from "react"
 import { useTranslation } from "react-i18next"
 import { api, apiFetch } from "../api/client"
 import { DownloadButtons } from "../components/DownloadButtons"
+import { LeaveChangeLog } from "../components/LeaveChangeLog"
+import { useAuth } from "../auth/AuthContext"
 import { Trash2, ChevronDown, ChevronRight, Plus, X, Check, CheckCircle2, AlertCircle, XCircle } from "lucide-react"
 import { maxFutureDateStr } from "../constants"
 import { resolveEmployee } from "../utils/resolveEmployee"
@@ -520,8 +522,9 @@ export function ALHistoryDrawer({ employeeId, name, onClose }: { employeeId: str
 
 export default function Vacations() {
   const { t } = useTranslation()
+  const { session } = useAuth()
   const qc = useQueryClient()
-  const [activeTab, setActiveTab]   = useState<"list" | "import">("list")
+  const [activeTab, setActiveTab]   = useState<"list" | "import" | "changelog">("list")
   const [sheet, setSheet]           = useState("")
   const [deleteId, setDeleteId]     = useState<number | null>(null)
   const [showAddModal, setShowAddModal] = useState(false)
@@ -659,6 +662,13 @@ export default function Vacations() {
                 {tab === "list" ? "List" : "Bulk Import"}
               </button>
             ))}
+            {(session?.role === "DEV" || session?.role === "RTM") && (
+              <button onClick={() => setActiveTab("changelog")}
+                className={activeTab === "changelog" ? "bg-info-solid border border-info-bd text-white" : "bg-sunken border border-line-subtle text-ink-muted"}
+                style={{ padding: "7px 18px", borderRadius: 6, fontSize: 12, fontWeight: 600, cursor: "pointer" }}>
+                {t("changeLog.title")}
+              </button>
+            )}
           </div>
 
           {activeTab === "list" && (
@@ -679,6 +689,11 @@ export default function Vacations() {
       {/* Bulk Import tab */}
       {activeTab === "import" && (
         <BulkImportPanel onSaved={() => { invalidateAll(); setActiveTab("list") }} />
+      )}
+
+      {/* Change log tab (DEV/RTM) */}
+      {activeTab === "changelog" && (session?.role === "DEV" || session?.role === "RTM") && (
+        <LeaveChangeLog endpoint="vacations" />
       )}
 
       {/* List tab */}

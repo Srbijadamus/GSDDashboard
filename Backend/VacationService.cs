@@ -31,7 +31,17 @@ public class VacationService
 {
     private readonly GSDContext _db;
     private readonly ShiftSyncService _shiftSync;
-    public VacationService(GSDContext db, ShiftSyncService shiftSync) { _db = db; _shiftSync = shiftSync; }
+    private readonly LeaveChangeLogService _changeLog;
+    public VacationService(GSDContext db, ShiftSyncService shiftSync, LeaveChangeLogService? changeLog = null)
+    {
+        _db = db; _shiftSync = shiftSync;
+        _changeLog = changeLog ?? new LeaveChangeLogService(db);
+    }
+
+    private static string? EmployeeNameOf(Vacation v) =>
+        string.IsNullOrWhiteSpace($"{v.FirstName} {v.LastName}".Trim())
+            ? null
+            : $"{v.FirstName} {v.LastName}".Trim();
 
     public async Task<List<VacationDto>> GetVacationsAsync(
         string? from, string? to, int? year, string? sheet, string? employeeId)
@@ -175,7 +185,10 @@ public class VacationService
             WorkDaysNet = workDays,
             Comments    = dto.Comments,
             SourceSheet = emp.SourceSheet,
-            CreatedAt   = DateTime.UtcNow
+            CreatedAt   = DateTime.UtcNow,
+            CreatedBy   = actor,
+            ModifiedBy  = actor,
+            ModifiedAt  = DateTime.UtcNow,
         };
         _db.Vacations.Add(vac);
 
@@ -195,6 +208,9 @@ public class VacationService
             bal.LastUpdated    = DateTime.UtcNow;
         }
 
+        await _db.SaveChangesAsync();
+
+        _changeLog.Append("Vacation", vac.Id, vac.EmployeeId, emp.FullName, firstDay, lastDay, "created", actor);
         await _db.SaveChangesAsync();
 
         await _shiftSync.SyncVacationAsync(dto.EmployeeId, firstDay, lastDay, vac.Id, shiftType);
@@ -244,6 +260,10 @@ public class VacationService
             }
         }
 
+        var name = EmployeeNameOf(vac);
+        if (name == null && vac.EmployeeId != null)
+            name = (await _db.Employees.FirstOrDefaultAsync(e => e.EmployeeId == vac.EmployeeId))?.FullName;
+        _changeLog.Append("Vacation", vac.Id, vac.EmployeeId, name, vac.FirstDay, vac.LastDay, "deleted", actor);
         _db.Vacations.Remove(vac);
         await _db.SaveChangesAsync();
         if (vac.EmployeeId != null)
@@ -308,6 +328,29 @@ public static class VacationEndpointMapper
     public static void MapVacationEndpoints(this WebApplication app)
     {
         var grp = app.MapGroup("/api/vacations").WithTags("Vacations");
+
+        // Change log (audit) — DEV/RTM only.
+        grp.MapGet("/changelog", async (string? from, string? to, string? user, LeaveChangeLogService log, HttpContext ctx) =>
+        {
+            if (ctx.User.Identity?.IsAuthenticated != true)
+                return Results.Json(new { error = "Authentication required" }, statusCode: 401);
+            var role = ctx.User.FindFirst(AuthClaims.Role)?.Value;
+            if (role is not (AppRoles.Dev or AppRoles.Rtm))
+                return Results.Json(new { error = "Forbidden" }, statusCode: 403);
+            var f = from != null && DateOnly.TryParse(from, out var fd) ? fd : (DateOnly?)null;
+            var t = to   != null && DateOnly.TryParse(to,   out var td) ? td : (DateOnly?)null;
+            return Results.Ok(await log.GetAsync("Vacation", f, t, user));
+        });
+
+        grp.MapGet("/changelog/users", async (LeaveChangeLogService log, HttpContext ctx) =>
+        {
+            if (ctx.User.Identity?.IsAuthenticated != true)
+                return Results.Json(new { error = "Authentication required" }, statusCode: 401);
+            var role = ctx.User.FindFirst(AuthClaims.Role)?.Value;
+            if (role is not (AppRoles.Dev or AppRoles.Rtm))
+                return Results.Json(new { error = "Forbidden" }, statusCode: 403);
+            return Results.Ok(await log.GetUsersAsync("Vacation"));
+        });
 
         grp.MapGet("/", async (string? from, string? to, int? year, string? sheet, string? employeeId, VacationService svc) =>
             Results.Ok(await svc.GetVacationsAsync(from, to, year, sheet, employeeId)));
