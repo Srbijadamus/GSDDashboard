@@ -121,7 +121,7 @@ export const api = {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
       }),
     createAssignment: (body: { locationCode: string; employeeId: string; assignmentType: string }) =>
-      apiFetch<{ id: number }>("/api/wic-coverage/assignments", {
+      apiFetch<{ id: number; kioskAdded: boolean }>("/api/wic-coverage/assignments", {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
       }),
     removeAssignment: async (id: number) => {

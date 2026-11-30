@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using GSDDashboard.API.Data;
 using GSDDashboard.API.Data.Models;
 using GSDDashboard.API.Modules.Auth;
@@ -56,7 +58,7 @@ public record CreateAssignmentDto(string LocationCode, string EmployeeId, string
 
 // ─── Service ──────────────────────────────────────────────────────────────────
 
-public class WicCoverageService(GSDContext db)
+public class WicCoverageService(GSDContext db, IKioskProxy kiosk, ILogger<WicCoverageService> log)
 {
     private static readonly HashSet<string> Excluded = new(StringComparer.OrdinalIgnoreCase);
 
@@ -291,29 +293,29 @@ public class WicCoverageService(GSDContext db)
     /// used only to resolve and validate the employee, not persisted (the column does
     /// not exist). Returns the created row or a clear 400 error.
     /// </summary>
-    public async Task<(WicAgentAssignment? Created, string? Error)> CreateAssignmentAsync(
+    public async Task<(WicAgentAssignment? Created, string? Error, bool KioskAdded)> CreateAssignmentAsync(
         string locationCode, string employeeId, string assignmentType, string actor)
     {
         var type = (assignmentType ?? "").Trim().ToUpperInvariant();
         if (type is not ("MAIN" or "BACKUP"))
-            return (null, "assignmentType must be MAIN or BACKUP");
+            return (null, "assignmentType must be MAIN or BACKUP", false);
 
         var code = (locationCode ?? "").Trim();
         if (code.Length == 0)
-            return (null, "locationCode is required");
+            return (null, "locationCode is required", false);
 
         var location = await db.WicLocations.FirstOrDefaultAsync(w =>
             (w.LocationCode == code || w.LocationCodeLegacy == code) && w.IsActive);
         if (location == null)
-            return (null, "Location not found or inactive");
+            return (null, "Location not found or inactive", false);
 
         var employee = await db.Employees.FirstOrDefaultAsync(e => e.EmployeeId == employeeId && e.IsActive);
         if (employee == null)
-            return (null, "Employee not found or inactive");
+            return (null, "Employee not found or inactive", false);
 
         var name = (employee.FullName ?? "").Trim();
         if (name.Length == 0)
-            return (null, "Employee has no name");
+            return (null, "Employee has no name", false);
 
         // Same employee must not already hold an ACTIVE assignment of the same role at
         // this location. Matched by EmployeeName, the exact string the table joins on.
@@ -321,7 +323,7 @@ public class WicCoverageService(GSDContext db)
             a.IsActive && a.LocationCode == location.LocationCode &&
             a.AssignmentType == type && a.EmployeeName == name);
         if (duplicate)
-            return (null, $"Employee already has an active {type} assignment at this location");
+            return (null, $"Employee already has an active {type} assignment at this location", false);
 
         var assignment = new WicAgentAssignment
         {
@@ -334,7 +336,12 @@ public class WicCoverageService(GSDContext db)
         };
         db.WicAgentAssignments.Add(assignment);
         await db.SaveChangesAsync();
-        return (assignment, null);
+
+        // Mirror the centre into the agent's kiosk account (wic_agent_roles) with the
+        // same role. Best-effort only: the Pulse assignment is already saved, so a missing
+        // kiosk account / centre / outage must never fail the user's save.
+        var kioskAdded = await TryAddToKioskAsync(location, employee, type);
+        return (assignment, null, kioskAdded);
     }
 
     /// <summary>Deactivates an assignment (IsActive=0) — the row is never deleted.</summary>
@@ -352,6 +359,128 @@ public class WicCoverageService(GSDContext db)
         assignment.DeactivatedBy = actor;
         await db.SaveChangesAsync();
         return (false, null);
+    }
+
+    /// <summary>
+    /// Best-effort mirror of a Main/Backup assignment into the agent's kiosk account
+    /// (<c>wic_agent_roles</c>) via the Pulse→kiosk service token and the existing
+    /// <c>update-agent</c> endpoint. The Pulse row is already saved by the caller, so
+    /// every failure here — kiosk not configured, no kiosk centre for the location, no
+    /// kiosk account for the employee, or a kiosk error — just returns false and the
+    /// caller reports "not added to kiosk" instead of failing the save.
+    /// </summary>
+    private async Task<bool> TryAddToKioskAsync(WicLocation location, Employee employee, string assignmentType)
+    {
+        if (!kiosk.IsConfigured) return false;
+        try
+        {
+            // 1. Resolve the kiosk centre by its `location` column, which the WIC location
+            //    save path (WicShiftService) keeps equal to Pulse's LocationCode.
+            var (centerStatus, centerBody) = await kiosk.GetWicCentersAsync();
+            if (centerStatus < 200 || centerStatus >= 300)
+            {
+                log.LogWarning("Kiosk wic-centers fetch returned {Status}; kiosk role sync skipped for {Employee}", centerStatus, employee.EmployeeId);
+                return false;
+            }
+            var centers = JsonSerializer.Deserialize<List<KioskWicCenter>>(centerBody, KioskJson);
+            var center = centers?.FirstOrDefault(c =>
+                !string.IsNullOrWhiteSpace(c.Location) &&
+                string.Equals(c.Location.Trim(), location.LocationCode, StringComparison.OrdinalIgnoreCase));
+            if (center == null)
+            {
+                log.LogInformation("Kiosk role sync skipped: no kiosk centre maps to {LocationCode}", location.LocationCode);
+                return false;
+            }
+
+            // 2. Resolve the kiosk agent by employee id (agents.employee_id == Employees.EmployeeId).
+            var (agentStatus, agentBody) = await kiosk.SearchAgentsAsync(employee.EmployeeId);
+            if (agentStatus < 200 || agentStatus >= 300)
+            {
+                log.LogWarning("Kiosk agent search returned {Status}; kiosk role sync skipped for {Employee}", agentStatus, employee.EmployeeId);
+                return false;
+            }
+            var agents = JsonSerializer.Deserialize<List<KioskAgentSearch>>(agentBody, KioskJson);
+            var agent = agents?.FirstOrDefault(a =>
+                !string.IsNullOrWhiteSpace(a.EmployeeId) &&
+                string.Equals(a.EmployeeId.Trim(), employee.EmployeeId.Trim(), StringComparison.OrdinalIgnoreCase));
+            if (agent == null)
+            {
+                log.LogInformation("Kiosk role sync skipped: no kiosk account for employee {Employee}", employee.EmployeeId);
+                return false;
+            }
+
+            // 3. Merge the centre (same role) into the agent's current kiosk roles and save.
+            //    update-agent does a full replace, so we must re-send the agent's existing
+            //    centres or it would deactivate them.
+            var merged = new Dictionary<int, string>();
+            foreach (var c in agent.WicCenters)
+                merged[c.Id] = string.IsNullOrWhiteSpace(c.Role) ? "BACKUP" : c.Role.Trim().ToUpperInvariant();
+            merged[center.Id] = assignmentType;
+
+            var (updateStatus, _) = await kiosk.UpdateAgentAsync(new
+            {
+                agent_id = agent.Id,
+                first_name = agent.FirstName ?? "",
+                last_name = agent.LastName ?? "",
+                team_leader = agent.TeamLeader ?? "",
+                agent_group = string.IsNullOrWhiteSpace(agent.AgentGroup) ? "WIC" : agent.AgentGroup.Trim().ToUpperInvariant(),
+                employee_id = NullIfBlank(agent.EmployeeId),
+                engagement = NullIfBlank(agent.Engagement),
+                infosys_email = NullIfBlank(agent.InfosysEmail),
+                eon_email = NullIfBlank(agent.EonEmail),
+                wic_centers = merged.Select(kv => new { wic_center_id = kv.Key, role = kv.Value }).ToArray(),
+            });
+
+            if (updateStatus < 200 || updateStatus >= 300)
+            {
+                log.LogWarning("Kiosk update-agent returned {Status}; kiosk role sync failed for {Employee}", updateStatus, employee.EmployeeId);
+                return false;
+            }
+
+            log.LogInformation("Kiosk wic_agent_roles synced: {Employee} → centre {CentreId} role {Role}", employee.EmployeeId, center.Id, assignmentType);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            log.LogError(ex, "Failed to sync kiosk wic_agent_roles for {Employee} / {LocationCode}", employee.EmployeeId, location.LocationCode);
+            return false;
+        }
+    }
+
+    private static string? NullIfBlank(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
+
+    // The kiosk server returns snake_case JSON (SQL column names); map them onto the
+    // PascalCase DTOs explicitly so the role sync never silently drops fields.
+    private static readonly JsonSerializerOptions KioskJson = new()
+    {
+        PropertyNameCaseInsensitive = true,
+    };
+
+    private sealed class KioskWicCenter
+    {
+        [JsonPropertyName("id")] public int Id { get; set; }
+        [JsonPropertyName("city")] public string City { get; set; } = "";
+        [JsonPropertyName("location")] public string? Location { get; set; }
+    }
+
+    private sealed class KioskAgentSearch
+    {
+        [JsonPropertyName("id")] public int Id { get; set; }
+        [JsonPropertyName("first_name")] public string? FirstName { get; set; }
+        [JsonPropertyName("last_name")] public string? LastName { get; set; }
+        [JsonPropertyName("team_leader")] public string? TeamLeader { get; set; }
+        [JsonPropertyName("agent_group")] public string? AgentGroup { get; set; }
+        [JsonPropertyName("employee_id")] public string? EmployeeId { get; set; }
+        [JsonPropertyName("engagement")] public string? Engagement { get; set; }
+        [JsonPropertyName("infosys_email")] public string? InfosysEmail { get; set; }
+        [JsonPropertyName("eon_email")] public string? EonEmail { get; set; }
+        [JsonPropertyName("wic_centers")] public List<KioskWicRole> WicCenters { get; set; } = new();
+    }
+
+    private sealed class KioskWicRole
+    {
+        [JsonPropertyName("id")] public int Id { get; set; }
+        [JsonPropertyName("role")] public string? Role { get; set; }
     }
 
     // ── Private helpers ───────────────────────────────────────────────────────
@@ -470,10 +599,10 @@ public static class WicCoverageEndpoints
         grp.MapPost("/assignments", async (CreateAssignmentDto dto, WicCoverageService svc, HttpContext ctx) =>
         {
             if (DenyAssignmentEdit(ctx) is { } deny) return deny;
-            var (created, error) = await svc.CreateAssignmentAsync(
+            var (created, error, kioskAdded) = await svc.CreateAssignmentAsync(
                 dto.LocationCode, dto.EmployeeId, dto.AssignmentType, ResolveActor(ctx));
             if (error != null) return Results.BadRequest(new { error });
-            return Results.Created($"/api/wic-coverage/assignments/{created!.Id}", new { id = created.Id });
+            return Results.Created($"/api/wic-coverage/assignments/{created!.Id}", new { id = created.Id, kioskAdded });
         });
 
         grp.MapDelete("/assignments/{id:int}", async (int id, WicCoverageService svc, HttpContext ctx) =>

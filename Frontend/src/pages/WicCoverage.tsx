@@ -394,6 +394,7 @@ function WicDetail({ locationCode }: { locationCode: string }) {
   const [selectedEmpId, setSelectedEmpId] = useState<string | null>(null)
   const [role, setRole] = useState<"MAIN" | "BACKUP">("MAIN")
   const [addError, setAddError] = useState<string | null>(null)
+  const [kioskNote, setKioskNote] = useState<string | null>(null)
 
   const { data: employees = [] } = useQuery<EmployeeOption[]>({
     queryKey: ["wic-coverage-active-employees"],
@@ -409,11 +410,12 @@ function WicDetail({ locationCode }: { locationCode: string }) {
   const create = useMutation({
     mutationFn: (body: { locationCode: string; employeeId: string; assignmentType: string }) =>
       api.wicCoverage.createAssignment(body),
-    onSuccess: () => {
+    onSuccess: (data) => {
       setAdding(false)
       setEmpSearch("")
       setSelectedEmpId(null)
       setAddError(null)
+      setKioskNote(data.kioskAdded ? null : t("wicCoverage.notAddedToKiosk"))
       refresh()
     },
     onError: (e: Error) => setAddError(e.message),
@@ -439,6 +441,7 @@ function WicDetail({ locationCode }: { locationCode: string }) {
   function openAdd() {
     setAdding(true)
     setAddError(null)
+    setKioskNote(null)
     setEmpSearch("")
     setSelectedEmpId(null)
   }
@@ -542,6 +545,12 @@ function WicDetail({ locationCode }: { locationCode: string }) {
               {t("wicCoverage.save")}
             </button>
           </div>
+        </div>
+      )}
+
+      {kioskNote && (
+        <div className="px-3 py-2 rounded-lg bg-sunken border border-line-subtle text-xs text-ink-soft">
+          {kioskNote}
         </div>
       )}
 

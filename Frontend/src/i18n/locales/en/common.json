@@ -488,6 +488,7 @@
     "addAgentEmpty": "No employees found",
     "roleMain": "Main",
     "roleBackup": "Backup",
+    "notAddedToKiosk": "Not added to kiosk",
     "remove": "Remove",
     "removeConfirm": "Remove {{name}} from this location?",
     "cancel": "Cancel"
@@ -1100,7 +1101,7 @@
   },
   "whatsNew": {
     "title": "What's new",
-    "body": "What's new for 30 November:\n• WIC Attendance: wider check-in panel with full names and today's location.\n• Sick Leave and Vacations: new Change log shows who entered or changed records and when.",
+    "body": "What's new for 30 November:\n• WIC Attendance: wider check-in panel with full names and today's location.\n• Sick Leave and Vacations: new Change log shows who entered or changed records and when.\n• WIC Assignments: adding a Main or Backup agent also makes the WIC available in the agent's kiosk.",
     "menu": "What's new",
     "dismiss": "Got it"
   }
