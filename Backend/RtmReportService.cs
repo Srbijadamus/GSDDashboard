@@ -454,6 +454,14 @@ public class RtmReportService
                 StringComparer.OrdinalIgnoreCase);
 
         var nowPlan = await LoadPlanAsync(date, date);
+
+        // Minimum headcount for the day, resolved exactly like the forecast/overview
+        // (WicOpeningHours.MinRequired overrides the location default).
+        var locations = await _db.WicLocations.Where(l => l.IsActive).ToListAsync();
+        var locByCode = locations.ToDictionary(l => l.LocationCode, StringComparer.OrdinalIgnoreCase);
+        var allHours = await _db.WicOpeningHours.ToListAsync();
+        int dow = (int)date.DayOfWeek;
+
         var changes = new List<RtmCorrectionRow>();
         foreach (var loc in nowPlan.Locations)
         {
@@ -461,11 +469,16 @@ public class RtmReportService
             if (day == null) continue;
             if (!beforeByLoc.TryGetValue(loc.LocationCode, out var b)) continue;
             // The canonical cell text (names + times) decides whether anything changed at
-            // all; a row is then kept only when a planned agent is gone (removed/replaced)
-            // or the location became Uncovered/Closed — a pure time edit or a merely-added
-            // agent is not a correction.
+            // all; a row is then kept only when a planned agent was replaced, the location
+            // fell below its minimum, or it became Uncovered/Closed — a pure time edit or a
+            // merely-added agent is not a correction.
             if (string.Equals(PlanCellText(b.Day), PlanCellText(day), StringComparison.Ordinal)) continue;
-            if (!IsMeaningfulCorrection(b.Day, day)) continue;
+
+            locByCode.TryGetValue(loc.LocationCode, out var locInfo);
+            var hours = WicHoursResolver.Resolve(allHours, loc.LocationCode, locInfo?.LocationCodeLegacy, dow, date);
+            int minReq = hours?.MinRequired ?? locInfo?.MinAgentsRequired ?? 1;
+
+            if (!IsMeaningfulCorrection(b.Day, day, minReq)) continue;
             changes.Add(new RtmCorrectionRow(
                 dateStr, loc.LocationCode, loc.City, loc.FullAddress,
                 PlanCellText(b.Day), PlanCellText(day),
@@ -483,16 +496,27 @@ public class RtmReportService
         return new RtmCorrectionsResponse(false, lastDaily == null ? null : MapInfo(lastDaily), changes);
     }
 
-    /// <summary>True only for a correction RTM should see: a planned agent is missing from
-    /// the current plan (removed or replaced), or the location lost coverage (now Uncovered
-    /// or Closed). A change of only the time window, or a merely-added agent while every
-    /// planned agent is still there, is not reported.</summary>
-    private static bool IsMeaningfulCorrection(RtmPlanDay before, RtmPlanDay now)
+    /// <summary>True only for a correction RTM should see: a planned agent was replaced by a
+    /// new one, the location now has fewer than its minimum headcount, or it lost coverage
+    /// (now Uncovered or Closed). A change of only the time window, or a merely-added agent
+    /// while every planned agent is still there, is not reported.</summary>
+    private static bool IsMeaningfulCorrection(RtmPlanDay before, RtmPlanDay now, int minReq)
     {
-        var nowIds = now.Agents.Select(a => a.EmployeeId).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        if (before.Agents.Any(a => !nowIds.Contains(a.EmployeeId)))
+        // Lost coverage (Uncovered/Closed) always shows.
+        if (now.Status is "UNCOVERED" or "CLOSED")
             return true;
-        return now.Status is "UNCOVERED" or "CLOSED";
+
+        var nowIds = now.Agents.Select(a => a.EmployeeId).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        // Replacement: a planned agent is gone and a new agent took their place.
+        var beforeIds = before.Agents.Select(a => a.EmployeeId).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        bool plannedMissing = before.Agents.Any(a => !nowIds.Contains(a.EmployeeId));
+        bool newAgent = now.Agents.Any(a => !beforeIds.Contains(a.EmployeeId));
+        if (plannedMissing && newAgent)
+            return true;
+
+        // Under the minimum headcount.
+        return now.Agents.Count < minReq;
     }
 
     // ── Snapshots (Mark as sent) ───────────────────────────────────────────────
