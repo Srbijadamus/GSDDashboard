@@ -460,9 +460,12 @@ public class RtmReportService
             var day = loc.Days.FirstOrDefault(d => d.Date == dateStr);
             if (day == null) continue;
             if (!beforeByLoc.TryGetValue(loc.LocationCode, out var b)) continue;
-            // Comparison logic unchanged: the canonical cell text (names + times) decides
-            // whether a location changed; only the presentation is split into columns.
+            // The canonical cell text (names + times) decides whether anything changed at
+            // all; a row is then kept only when a planned agent is gone (removed/replaced)
+            // or the location became Uncovered/Closed — a pure time edit or a merely-added
+            // agent is not a correction.
             if (string.Equals(PlanCellText(b.Day), PlanCellText(day), StringComparison.Ordinal)) continue;
+            if (!IsMeaningfulCorrection(b.Day, day)) continue;
             changes.Add(new RtmCorrectionRow(
                 dateStr, loc.LocationCode, loc.City, loc.FullAddress,
                 PlanCellText(b.Day), PlanCellText(day),
@@ -478,6 +481,18 @@ public class RtmReportService
             .FirstOrDefaultAsync();
 
         return new RtmCorrectionsResponse(false, lastDaily == null ? null : MapInfo(lastDaily), changes);
+    }
+
+    /// <summary>True only for a correction RTM should see: a planned agent is missing from
+    /// the current plan (removed or replaced), or the location lost coverage (now Uncovered
+    /// or Closed). A change of only the time window, or a merely-added agent while every
+    /// planned agent is still there, is not reported.</summary>
+    private static bool IsMeaningfulCorrection(RtmPlanDay before, RtmPlanDay now)
+    {
+        var nowIds = now.Agents.Select(a => a.EmployeeId).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (before.Agents.Any(a => !nowIds.Contains(a.EmployeeId)))
+            return true;
+        return now.Status is "UNCOVERED" or "CLOSED";
     }
 
     // ── Snapshots (Mark as sent) ───────────────────────────────────────────────

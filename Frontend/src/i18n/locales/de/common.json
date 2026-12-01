@@ -1101,7 +1101,7 @@
   },
   "whatsNew": {
     "title": "Was ist neu",
-    "body": "Neu am 30. November:\n• WIC-Anwesenheit: breiteres Anmelde-Panel mit vollständigen Namen und dem heutigen Standort.\n• Krankmeldung und Urlaub: neues Änderungsprotokoll zeigt, wer Einträge wann erfasst oder geändert hat.\n• WIC-Zuweisungen: Das Hinzufügen eines Main- oder Backup-Agenten macht das WIC auch im Kiosk des Agenten verfügbar.",
+    "body": "Neu am 1. Dezember:\n• Tägliche Korrekturen zeigen jetzt nur noch ersetzte oder fehlende Agenten, nicht Zeitänderungen oder zusätzliche Agenten.",
     "menu": "Was ist neu",
     "dismiss": "Verstanden"
   }

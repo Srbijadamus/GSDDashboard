@@ -1101,7 +1101,7 @@
   },
   "whatsNew": {
     "title": "What's new",
-    "body": "What's new for 30 November:\n• WIC Attendance: wider check-in panel with full names and today's location.\n• Sick Leave and Vacations: new Change log shows who entered or changed records and when.\n• WIC Assignments: adding a Main or Backup agent also makes the WIC available in the agent's kiosk.",
+    "body": "What's new for 1 December:\n• Daily corrections now show only replaced or missing agents, not time changes or extra agents.",
     "menu": "What's new",
     "dismiss": "Got it"
   }
