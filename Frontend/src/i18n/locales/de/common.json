@@ -1101,7 +1101,7 @@
   },
   "whatsNew": {
     "title": "Was ist neu",
-    "body": "Neu am 1. Dezember:\n• Tägliche Korrekturen zeigen jetzt nur noch ersetzte oder fehlende Agenten, nicht Zeitänderungen oder zusätzliche Agenten.",
+    "body": "Neu am 2. Dezember:\n• Das Änderungsprotokoll zeigt jetzt auch Krankmeldungen, die im Schichtplan erfasst oder im Kiosk gemeldet wurden.",
     "menu": "Was ist neu",
     "dismiss": "Verstanden"
   }

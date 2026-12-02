@@ -301,7 +301,7 @@ public class ShiftService
             var isNowSick = string.Equals(shift.ShiftType, ShiftTypes.SickLeave, StringComparison.OrdinalIgnoreCase);
             var wasSick   = string.Equals(oldType, ShiftTypes.SickLeave, StringComparison.OrdinalIgnoreCase);
             if (isNowSick != wasSick)
-                await _sickLeave.SyncSickLeaveFromShiftPlanAsync(shift.EmployeeId, shift.ShiftDate, isNowSick);
+                await _sickLeave.SyncSickLeaveFromShiftPlanAsync(shift.EmployeeId, shift.ShiftDate, isNowSick, manualActor);
         }
         await _db.SaveChangesAsync();
 
@@ -387,7 +387,7 @@ public class ShiftService
             var isNowSick = string.Equals(shift.ShiftType, ShiftTypes.SickLeave, StringComparison.OrdinalIgnoreCase);
             var wasSick   = string.Equals(oldType, ShiftTypes.SickLeave, StringComparison.OrdinalIgnoreCase);
             if (isNowSick != wasSick)
-                await _sickLeave.SyncSickLeaveFromShiftPlanAsync(shift.EmployeeId, shift.ShiftDate, isNowSick);
+                await _sickLeave.SyncSickLeaveFromShiftPlanAsync(shift.EmployeeId, shift.ShiftDate, isNowSick, manualActor);
         }
         await _db.SaveChangesAsync();
 

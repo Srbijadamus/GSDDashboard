@@ -1101,7 +1101,7 @@
   },
   "whatsNew": {
     "title": "What's new",
-    "body": "What's new for 1 December:\n• Daily corrections now show only replaced or missing agents, not time changes or extra agents.",
+    "body": "What's new for 2 December:\n• Change log now also shows sick leave entered in the Shift Plan or reported in the kiosk.",
     "menu": "What's new",
     "dismiss": "Got it"
   }

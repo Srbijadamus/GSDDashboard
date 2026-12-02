@@ -343,7 +343,7 @@ public class SickLeaveService
     // the register DIRECTLY — never through ShiftSyncService — so a cell edit cannot
     // re-trigger the SickLeave→Shift sync and there is no loop. ShiftEntries are
     // never touched here; only SickLeaves rows are added/extended/shortened/split.
-    public async Task SyncSickLeaveFromShiftPlanAsync(string employeeId, DateOnly shiftDate, bool becameSick)
+    public async Task SyncSickLeaveFromShiftPlanAsync(string employeeId, DateOnly shiftDate, bool becameSick, string? actor = null)
     {
         if (becameSick)
         {
@@ -360,6 +360,8 @@ public class SickLeaveService
             {
                 before.LastDay = shiftDate;
                 before.DurationDays = await ComputeDurationDaysAsync(employeeId, before.FirstDay, shiftDate);
+                _changeLog.Append("SickLeave", before.Id, before.EmployeeId, FullNameOf(before),
+                    before.FirstDay, before.LastDay, "updated", actor);
             }
             else
             {
@@ -369,11 +371,13 @@ public class SickLeaveService
                 {
                     after.FirstDay = shiftDate;
                     after.DurationDays = await ComputeDurationDaysAsync(employeeId, shiftDate, after.LastDay);
+                    _changeLog.Append("SickLeave", after.Id, after.EmployeeId, FullNameOf(after),
+                        after.FirstDay, after.LastDay, "updated", actor);
                 }
                 else
                 {
                     var emp = await _db.Employees.FirstOrDefaultAsync(e => e.EmployeeId == employeeId);
-                    _db.SickLeaves.Add(new SickLeaveModel
+                    var entry = new SickLeaveModel
                     {
                         EmployeeId   = employeeId,
                         FirstName    = emp?.FirstName,
@@ -385,7 +389,12 @@ public class SickLeaveService
                         LeaveType    = "Self",
                         SourceSheet  = "SHIFTPLAN",
                         CreatedAt    = DateTime.UtcNow,
-                    });
+                    };
+                    _db.SickLeaves.Add(entry);
+                    // LeaveId is 0 until the caller's SaveChanges assigns the row Id; the
+                    // change-log tab shows the employee + period, not LeaveId, so that is fine.
+                    _changeLog.Append("SickLeave", entry.Id, entry.EmployeeId, FullNameOf(entry),
+                        entry.FirstDay, entry.LastDay, "created", actor);
                 }
             }
         }
@@ -397,17 +406,23 @@ public class SickLeaveService
 
             if (row.FirstDay == shiftDate && row.LastDay == shiftDate)
             {
+                _changeLog.Append("SickLeave", row.Id, row.EmployeeId, FullNameOf(row),
+                    row.FirstDay, row.LastDay, "deleted", actor);
                 _db.SickLeaves.Remove(row);
             }
             else if (shiftDate == row.FirstDay)
             {
                 row.FirstDay = NextWorkday(shiftDate);
                 row.DurationDays = await ComputeDurationDaysAsync(employeeId, row.FirstDay, row.LastDay);
+                _changeLog.Append("SickLeave", row.Id, row.EmployeeId, FullNameOf(row),
+                    row.FirstDay, row.LastDay, "updated", actor);
             }
             else if (shiftDate == row.LastDay)
             {
                 row.LastDay = PreviousWorkday(shiftDate);
                 row.DurationDays = await ComputeDurationDaysAsync(employeeId, row.FirstDay, row.LastDay);
+                _changeLog.Append("SickLeave", row.Id, row.EmployeeId, FullNameOf(row),
+                    row.FirstDay, row.LastDay, "updated", actor);
             }
             else
             {
@@ -417,7 +432,9 @@ public class SickLeaveService
                 var originalEnd = row.LastDay;
                 row.LastDay = leftEnd;
                 row.DurationDays = await ComputeDurationDaysAsync(employeeId, row.FirstDay, leftEnd);
-                _db.SickLeaves.Add(new SickLeaveModel
+                _changeLog.Append("SickLeave", row.Id, row.EmployeeId, FullNameOf(row),
+                    row.FirstDay, row.LastDay, "updated", actor);
+                var right = new SickLeaveModel
                 {
                     EmployeeId   = row.EmployeeId,
                     FirstName    = row.FirstName,
@@ -429,7 +446,11 @@ public class SickLeaveService
                     LeaveType    = row.LeaveType,
                     SourceSheet  = row.SourceSheet,
                     CreatedAt    = DateTime.UtcNow,
-                });
+                };
+                _db.SickLeaves.Add(right);
+                // LeaveId is 0 until the caller's SaveChanges assigns the row Id (see above).
+                _changeLog.Append("SickLeave", right.Id, right.EmployeeId, FullNameOf(right),
+                    right.FirstDay, right.LastDay, "created", actor);
             }
         }
     }
